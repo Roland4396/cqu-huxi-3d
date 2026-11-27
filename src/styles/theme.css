@@ -443,3 +443,12 @@ html[data-campus-mood='twilight'] .campus-east-gate-pin::after,
 .campus-scene[data-campus-mood='twilight'] .campus-east-gate-pin::after {
   background: #f0c36d;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
