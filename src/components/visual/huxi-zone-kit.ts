@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import type { CampusMass, MassKind } from './huxi-layout'
 import { campusMasses } from './huxi-layout'
 
-type Primitive = 'cube' | 'gable' | 'cylinder' | 'pane'
+type Primitive = 'cube' | 'gable' | 'cylinder' | 'pane' | 'sphere'
 export interface ZoneKit {
   m: Record<string, THREE.Material>
   windowRandom: () => number
@@ -22,6 +22,7 @@ export interface ZoneKit {
     tint?: number,
     casts?: boolean,
     roll?: number,
+    rake?: { du: number; dy: number },
   ) => void
   mesh: (g: THREE.BufferGeometry, material: THREE.Material, y?: number) => THREE.Mesh
   place: (name: string, px: number, py: number, bearing: number, create: () => void) => void
@@ -236,9 +237,4 @@ export function courtMatrix(k: ZoneKit, w: number, d: number, nx: number, nz: nu
       for (const a of [-1, 1])
         paint(x, z + a * cd * 0.32, cw * 0.24, cd * 0.13, green ? 0x8aafa0 : 0xc47c6a, 0.064)
     }
-}
-export function lintelGate(k: ZoneKit, w: number, d: number, h: number, north = false) {
-  const { wall } = drawing(k)
-  for (const x of [-0.39, 0.39]) wall(w * x, h * 0.43, 0, w * 0.09, h * 0.79, d * 0.72, 0xc4bfb1)
-  wall(0, h - 0.024, 0, w, 0.049, d, north ? 0xd7d3c5 : 0x4a5056)
 }

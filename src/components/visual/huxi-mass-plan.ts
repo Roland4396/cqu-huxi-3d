@@ -1,6 +1,7 @@
 // Lightweight plan silhouettes shared only by the two vector drawings. No
 // Three.js dependency on the fallback / venue-picker critical path.
 import { campusMasses, type CampusMass, type MassKind } from './huxi-layout'
+import { eastPool, gateBlocks, gateIds, gateRing, gateSites, type GateId } from './huxi-gate-survey'
 type P = [number, number]
 const rect = (x = 0, y = 0, w = 1, h = 1): P[] => [
   [x - w / 2, y - h / 2],
@@ -27,7 +28,6 @@ const color: Record<MassKind, string> = {
   canteen3: '#4e4845',
   shops: '#c6b593',
   hospital: '#ddd7c5',
-  gate: '#777e80',
   training: '#dfddd6',
   science: '#a3a8ae',
   energy: '#d8dddf',
@@ -50,10 +50,7 @@ function outline([kind, x, , w, d]: CampusMass): P[][] {
     case 'lan':
       return d > 30 ? [rect(0, -0.34, 1, 0.32), rect(0, 0.34, 1, 0.32), rect(-0.4, 0, 0.095, 0.37)] : [rect()]
     case 'college':
-      return [
-        rect(0, -0.43, 1, 0.14),
-        ...Array.from({ length: 5 }, (_, i) => rect((i - 2) * 0.218, 0.06, 0.095, 0.85)),
-      ]
+      return [rect(0, -0.43, 1, 0.14), ...Array.from({ length: 5 }, (_, i) => rect((i - 2) * 0.218, 0.06, 0.095, 0.85))]
     case 'ju':
       return [
         rect(-0.34, 0, 0.26, 1),
@@ -148,3 +145,21 @@ export const massPlans = campusMasses.map((mass) => {
 })
 export const contourPath = (points: P[]) =>
   'M' + points.map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join('L') + 'Z'
+
+// One footprint per surveyed solid, in ascending roof order. Keep holes in the
+// north lintel and the open-sky western lanes; never fill a gate's bounding box.
+const gateVenues: Partial<Record<string, string>> = {
+  eastGate: 'huxi-east-gate',
+  northGate: 'huxi-north-gate',
+  westGate: 'huxi-west-gate',
+}
+export const gatePlans = gateIds.map((id: GateId) => ({
+  id,
+  venue: gateVenues[gateSites[id].group],
+  roofs: [...(id === 'eastGate' ? [eastPool] : []), ...gateBlocks[id]]
+    .sort((a, b) => a.top - b.top)
+    .map((b) => ({
+      ring: gateRing(id, b),
+      fill: b.material === 'glassDim' ? '#546a72' : '#' + b.ink.toString(16).padStart(6, '0'),
+    })),
+}))

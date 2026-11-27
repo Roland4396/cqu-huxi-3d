@@ -4,7 +4,6 @@ import {
   dorm,
   drawing,
   ellipse,
-  lintelGate,
   rectangle,
   runningTrack,
   type ZoneKit,
@@ -24,7 +23,6 @@ export function buildNorth(k: ZoneKit) {
       'mei',
       'college',
       'shops',
-      'gate',
       'hospital',
       'canteen1',
       'canteen2',
@@ -39,9 +37,6 @@ export function buildNorth(k: ZoneKit) {
         case 'zhu':
         case 'mei':
           dorm(k, kind, w, d, h)
-          break
-        case 'gate':
-          lintelGate(k, w, d, h, true)
           break
         case 'track':
           runningTrack(k, w, d)

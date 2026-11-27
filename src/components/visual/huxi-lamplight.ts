@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 
-// No point shadows in this rig. A uniform loop bound avoids emitting six
+// No point shadows in this rig. A uniform loop bound avoids emitting repeated
 // copies of the full BRDF, especially costly on software / mobile drivers.
 // Lights remain resident at all times; daylight simply has zero iterations.
 const stock = THREE.ShaderChunk.lights_fragment_begin
@@ -84,8 +84,13 @@ ${lights}
 
 export function campusLamplight() {
   const count = { value: 0 }
+  // r186 binds its shared DFG lookup after onBeforeCompile. Retain the
+  // uniform, not renderer internals: freeing only materials would leave the
+  // LUT's texture-disposal listener pointing into this retired GL context.
+  let dfg: THREE.IUniform<THREE.Texture | null> | undefined
   const install = (material: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial) => {
     material.onBeforeCompile = (shader) => {
+      if (shader.uniforms.dfgLUT) dfg = shader.uniforms.dfgLUT
       shader.uniforms.huxiLitCount = count
       if (material instanceof THREE.MeshLambertMaterial) {
         shader.vertexShader =
@@ -107,5 +112,5 @@ export function campusLamplight() {
           .replace('#include <shadowmap_pars_fragment>', sunSampling)
     }
   }
-  return { count, install }
+  return { count, install, dispose() { dfg?.value?.dispose(); dfg = undefined } }
 }

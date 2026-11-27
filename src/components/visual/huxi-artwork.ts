@@ -1,5 +1,6 @@
 import { createStaticVNode } from 'vue'
-import { massPlans, contourPath } from './huxi-mass-plan'
+import { eastPool, gateBlocks, gateIds, gateRing, eastScreens } from './huxi-gate-survey'
+import { massPlans, gatePlans, contourPath } from './huxi-mass-plan'
 import {
   landmarks,
   asWorld,
@@ -166,43 +167,6 @@ const treeCandidates = [
   [4.25, 0.6],
 ]
 const treeRadius = 0.23
-const gatePoly = (points: number[][]) =>
-  poly(points.map(([u, y, v]) => [landmarks.eastGate.x + v, y, landmarks.eastGate.z - u]))
-// A second, modern entrance; the original four stone pillars remain a separate
-// replica monument. Floating beam geometry keeps the central opening visible.
-const gateBlocks = [
-  { u: 0, y: 0.665, w: 2.5, h: 0.15, d: 0.17 },
-  ...[-1.19, -0.29, 0.29, 1.19].map((u) => ({
-    u,
-    y: 0.318,
-    w: 0.095,
-    h: 0.564,
-    d: 0.15,
-  })),
-  ...[-0.74, 0.74].map((u) => ({ u, y: 0.384, w: 0.94, h: 0.22, d: 0.13 })),
-]
-const gateFace = (b: (typeof gateBlocks)[number], faceSide: 'front' | 'top') => {
-  const u = b.u - b.w / 2,
-    U = b.u + b.w / 2,
-    y = b.y - b.h / 2,
-    Y = b.y + b.h / 2,
-    v = b.d / 2
-  return gatePoly(
-    faceSide === 'front'
-      ? [
-          [u, y, v],
-          [U, y, v],
-          [U, Y, v],
-          [u, Y, v],
-        ]
-      : [
-          [u, Y, -v],
-          [U, Y, -v],
-          [U, Y, v],
-          [u, Y, v],
-        ],
-  )
-}
 const reserves = blocks.map((b) => ({
   name: 'svg-building',
   minX: b.x - b.w / 2,
@@ -211,7 +175,7 @@ const reserves = blocks.map((b) => ({
   maxZ: b.z + b.d / 2,
 }))
 reserves.push(
-  ...massPlans.map(({ rings }) => {
+  ...[...massPlans, ...gatePlans.map(g => ({ rings:g.roofs.map(r => r.ring) }))].map(({ rings }) => {
     const pts = rings.flat().map(mapPoint)
     return {
       name: 'compound',
@@ -354,6 +318,41 @@ function draw() {
     inks.set(fill, top.join(''))
     painters.push({ depth: depth(x, z), bounds: bbox, inks })
   }
+  // Add gates to the same depth-sorted painter as adjacent buildings, rather
+  // than drawing every gate on top of the completed campus.
+  for (const id of gateIds) {
+    const solids = [...gateBlocks[id]]
+    if (id === 'eastGate') {
+      solids.push(...eastScreens, eastPool)
+    }
+    if (id === 'historicGate') for (const b of gateBlocks[id])
+      solids.push({...b,w:b.w+.041,d:b.d+.041,bottom:.067,top:.125,ink:0x636763},
+        {...b,w:b.w+.018,d:b.d+.018,bottom:b.top,top:b.top+.056,ink:0xa09f93})
+    // Separate the closed stone courses, gallery glazing and open lintel
+    // holes at their actual elevations (the generic mass painter starts at 0).
+    for(const b of solids) {
+      const pts=gateRing(id,b).map(mapPoint)
+      const ringAt=(height:number) => pts.map((p,i):[number,number] => {
+        const q=projectHuxiArt(p.x,height+(i<2?-1:1)*(b.rake?.dy ?? 0)/2,p.z)
+        return [q.x,q.y]
+      })
+      const lo=ringAt(b.bottom), hi=ringAt(b.top),
+        ink=b.material==='glassDim' ? '#526977' : '#'+b.ink.toString(16).padStart(6,'0')
+      painters.push({
+        depth:pts.reduce((d,p)=>d+depth(p.x,p.z),0)/4 + b.top*.51,
+        bounds:bounds(pts.map(p=>projectHuxiArt(p.x,0,p.z)),b.top+(b.rake?.dy??0)/2),
+        draw:()=>{
+          let walls=''
+          for(let i=0;i<4;i++) {
+            const j=(i+1)%4
+            if(.34*(pts[j].z-pts[i].z)+.49*(pts[j].x-pts[i].x)>0)
+              walls+=contourPath([lo[i],lo[j],hi[j],hi[i]])
+          }
+          svg.push(`<g data-gate="${id}"><path d="${walls}" fill="color-mix(in srgb,${ink} 75%,var(--art-block-cream-side))"/><path d="${contourPath(hi)}" fill="color-mix(in srgb,${ink} 72%,var(--art-building-top))"/></g>`)
+        },
+      })
+    }
+  }
   blocks.forEach((b, i) =>
     painters.push({
       depth: depth(b.x, b.z),
@@ -417,59 +416,7 @@ function draw() {
     <path d="M0 2V-9" stroke="var(--art-tree-trunk)" stroke-width="1.5"/>
     <ellipse cy="-11" rx="5.5" ry="7" fill="var(--art-canopy-${i % 3})"/></g>`),
   )
-  for (let n = 0; n < 4; n++) {
-    svg.push(`<g transform="translate(${point(landmarks.historicGate.x, 0, landmarks.historicGate.z - 0.34 + n * 0.25)})">
-      <path d="M-3 0V-17H3V0Z" fill="var(--art-historic-pillar)"/>
-      <path d="M-4-17H4V-20H-4Z" fill="var(--art-historic-cap)"/>
-      <path d="M0-6V-12" stroke="var(--art-historic-accent)"/></g>`)
-  }
-  svg.push('<g class="campus-art-east-gate">')
-  polygon(
-    gatePoly([
-      [-1.29, 0.03, -0.16],
-      [1.29, 0.03, -0.16],
-      [1.29, 0.03, 0.21],
-      [-1.29, 0.03, 0.21],
-    ]),
-    'east-base',
-  )
-  polygon(
-    gatePoly([
-      [-1.23, 0.07, 0.11],
-      [-0.27, 0.07, 0.11],
-      [-0.27, 0.07, 0.2],
-      [-1.23, 0.07, 0.2],
-    ]),
-    'east-pool',
-  )
-  for (const b of gateBlocks) {
-    polygon(gateFace(b, 'front'), 'east-front', 'east-stroke', 0.3)
-    polygon(gateFace(b, 'top'), 'east-top')
-  }
-  for (const center of [-0.74, 0.74]) {
-    let grille = ''
-    for (let row = 1; row <= 3; row++) {
-      for (let col = 1; col <= 10; col++) {
-        const l = center - 0.43 + col * 0.075,
-          r = center - 0.4 + col * 0.075
-        const y = 0.29 + row * 0.05,
-          Y = 0.315 + row * 0.05
-        grille +=
-          'M' +
-          gatePoly([
-            [l, y, 0.067],
-            [r, y, 0.067],
-            [r, Y, 0.067],
-            [l, Y, 0.067],
-          ])
-            .split(' ')
-            .join('L') +
-          'Z'
-      }
-    }
-    svg.push(`<path d="${grille}" fill="var(--art-east-grid)"/>`)
-  }
-  svg.push(`<text transform="translate(${point(landmarks.eastGate.x, 0.91, landmarks.eastGate.z)})" fill="var(--art-east-label-fill)" stroke="var(--art-east-label-stroke)" stroke-width="2.5" paint-order="stroke" text-anchor="middle" font-size="8">东大门</text></g>
+  svg.push(`<text transform="translate(${point(landmarks.eastGate.x,.91,landmarks.eastGate.z)})" fill="var(--art-east-label-fill)" stroke="var(--art-east-label-stroke)" stroke-width="2.5" paint-order="stroke" text-anchor="middle" font-size="8">东大门</text>
     <text x="300" y="309" fill="var(--art-caption-fill)" font-size="8" letter-spacing="3" text-anchor="middle">HUXI · CAMPUS MINIATURE</text></g>`)
   return svg.join('')
 }

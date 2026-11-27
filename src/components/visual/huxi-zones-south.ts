@@ -6,7 +6,6 @@ import {
   dorm,
   dormWindows,
   drawing,
-  lintelGate,
   runningTrack,
   type ZoneKit,
 } from './huxi-zone-kit'
@@ -328,7 +327,6 @@ export function buildSouth(k: ZoneKit) {
       'science',
       'energy',
       'engineering',
-      'gate',
       'track',
       'courts',
       'heCanteen',
@@ -342,9 +340,6 @@ export function buildSouth(k: ZoneKit) {
     ],
     ([kind, px], w, d, h) => {
       switch (kind) {
-        case 'gate':
-          lintelGate(k, w, d, h)
-          break
         case 'track':
           runningTrack(k, w, d)
           break

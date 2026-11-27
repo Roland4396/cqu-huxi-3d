@@ -1,6 +1,6 @@
 <script lang="ts">
 import { createStaticVNode } from 'vue'
-import { massPlans, contourPath } from './huxi-mass-plan'
+import { massPlans, gatePlans, contourPath } from './huxi-mass-plan'
 import {
   gardenPathPixels,
   jinLakePixels,
@@ -80,8 +80,8 @@ const SHORT_LABELS: Record<string, string> = {
   'huxi-lanyuan': '兰园',
   'huxi-heyuan': '荷园',
   'huxi-east-gate': '东大门',
-  'huxi-north-gate': '北大门',
-  'huxi-west-gate': '西大门',
+  'huxi-north-gate': '大北门',
+  'huxi-west-gate': '西一门',
   'huxi-yun-lake': '云湖',
   'huxi-jin-lake': '缙湖',
   'huxi-fountain': '圆形广场',
@@ -126,6 +126,12 @@ const LABEL_OFFSETS: Record<
   'huxi-west-gate': { dx: 18, dy: 8, anchor: 'start' },
 }
 
+// Survey-only annotations don't create collectible venues or extra focus buttons.
+const gateNotes = [
+  ['northSmallGate','小北门',0,-22], ['north2Gate','北二门',0,-18],
+  ['historicGate','复刻老校门',-12,21], ['west2Gate','西二门',16,20],
+  ['west3Gate','西三门',14,26],
+] as const
 const planNodes: PlanNode[] = HUXI_MAPPED_VENUES.map((venue) => {
   const coords =
     landmarkPixels[venue.landmark as keyof typeof landmarkPixels] ?? [1650, 675]
@@ -169,7 +175,6 @@ const buildingMasses: FootprintRect[] = [
   { id: 'huxi-administration', x: 1542 - 36, y: 486 - 28, w: 72, h: 56, rx: 4, category: 'brick' },
   { id: 'huxi-sports', x: 2078 - 52, y: 332 - 38, w: 104, h: 76, rx: 16, category: 'park' },
   { id: 'huxi-courts', x: 1734 - 50, y: 371 - 54, w: 100, h: 108, rx: 4, category: 'park' },
-  { id: 'huxi-east-gate', x: 2158 - 12, y: 637 - 56, w: 24, h: 112, rx: 3, category: 'brick' },
 ]
 
 // The underlay contains only coordinates from the local plan. Color is inherited
@@ -197,6 +202,8 @@ const underlay = [
   layer('polygon','plan-river',toPoints(huxiRiverPixels)),
   ...bridgePixels.map(([x,y,w,d,a]) => `<rect class="plan-bridge" transform="translate(${x} ${y}) rotate(${a})" x="${-d/2}" y="${-w/2}" width="${d}" height="${w}"/>`),
   ...Array.from(planInk,([ink,paths])=>`<path class="plan-mass plan-mass--${ink}" d="${paths.join('')}" fill-rule="evenodd"/>`),
+  ...gatePlans.flatMap(({roofs}) => roofs.map(r =>
+    `<path class="plan-gate-roof" d="${contourPath(r.ring)}" fill="${r.fill}"/>`)),
   '</g>',
 ].join('')
 const MASS_TO_VENUE_ID = (m: (typeof massPlans)[number]): string | null => {
@@ -236,10 +243,6 @@ const MASS_TO_VENUE_ID = (m: (typeof massPlans)[number]): string | null => {
     case 'courts':
       if (m.x === 1226) return 'huxi-zhuyuan'
       return m.y < 650 ? 'huxi-song-track' : 'huxi-sw-track'
-    case 'gate':
-      if (m.x === 1670) return 'huxi-north-gate'
-      if (m.x === 858) return 'huxi-west-gate'
-      return null
     default:
       return null
   }
@@ -254,10 +257,17 @@ const surveyedVenuePaths = (() => {
     for (const ring of m.rings) list.push(contourPath(ring))
     byId.set(venueId, list)
   }
+  for (const {venue,roofs} of gatePlans) {
+    if (!venue) continue
+    const list = byId.get(venue) ?? []
+    list.push(...roofs.map(r => contourPath(r.ring)))
+    byId.set(venue,list)
+  }
   const catById = new Map(HUXI_MAPPED_VENUES.map((v) => [v.id, v.category]))
   return Array.from(byId, ([id, rings]) => ({
     id,
     d: rings.join(''),
+    rule: (gatePlans.some(g=>g.venue===id) ? 'nonzero' : 'evenodd') as 'nonzero'|'evenodd',
     category: catById.get(id) ?? ('brick' as const),
   }))
 })()
@@ -469,7 +479,7 @@ function handleSelect(venueId: string) {
               },
             ]"
             :d="sv.d"
-            fill-rule="evenodd"
+            :fill-rule="sv.rule"
           />
         </template>
 
@@ -503,6 +513,9 @@ function handleSelect(venueId: string) {
 
         <!-- Interactive drafting node labels -->
         <g v-if="interactive" class="plan-labels">
+          <text v-for="[key,name,dx,dy] in gateNotes" :key="key" class="plan-label plan-label--survey"
+            :x="landmarkPixels[key][0]+dx" :y="landmarkPixels[key][1]+dy"
+            :text-anchor="key.startsWith('west') ? 'start' : 'middle'">{{ name }}</text>
           <text
             v-for="node in planNodes"
             :key="`lbl-${node.venue.id}`"
@@ -880,6 +893,13 @@ function handleSelect(venueId: string) {
   opacity: 0.84;
   pointer-events: none;
   transition: opacity 0.16s ease;
+}
+
+.plan-label--survey { font-size: 19px; font-weight: 500; }
+.huxi-plan-slice__svg :deep(.plan-gate-roof) {
+  stroke: var(--plan-building-stroke);
+  stroke-width: .7;
+  stroke-linejoin: round;
 }
 
 .plan-label.is-selected,

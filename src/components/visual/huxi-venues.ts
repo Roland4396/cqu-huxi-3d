@@ -255,7 +255,7 @@ export const HUXI_MAPPED_VENUES: readonly HuxiVenueMeta[] = Object.freeze([
     group: '户外与集合点',
     category: 'brick',
     spineColor: HUXI_CATEGORY_COLORS.brick,
-    lore: '修长淡雅的现代门架配以镂空格栅与浅池倒影，「重慶大學」红字迎接着八方来客。',
+    lore: '南翼的「重慶大學」红字透过镂空石屏，英文校名立在水池边。车道另一侧，斜挑檐下的木格墙刻着「研究学术，造就人才；佑启乡邦，振导社会」。',
   },
   {
     id: 'huxi-north-gate',
@@ -264,7 +264,7 @@ export const HUXI_MAPPED_VENUES: readonly HuxiVenueMeta[] = Object.freeze([
     group: '户外与集合点',
     category: 'brick',
     spineColor: HUXI_CATEGORY_COLORS.brick,
-    lore: '正对大学城熙街商圈的虎溪北向门户，紧邻梅园与竹园生活带，是外出实践与返校集结的常用集合点。',
+    lore: '从大学城南路望向大北门，东翼石塔的玻璃转角映着天光，中央门洞上开有三扇天窗，西翼收进一面校训墙。往西走，商业街两栋楼之间的薄荷绿连廊便是小北门。',
   },
   {
     id: 'huxi-west-gate',
@@ -273,7 +273,7 @@ export const HUXI_MAPPED_VENUES: readonly HuxiVenueMeta[] = Object.freeze([
     group: '户外与集合点',
     category: 'brick',
     spineColor: HUXI_CATEGORY_COLORS.brick,
-    lore: '面向大学城西路与科学中心方向的西侧校门，邻近工程训练中心与西坡林带，常作跨片区实践集结点。',
+    lore: '松园旁的西一门以粗面条石托起暗红校名，旁署「林森」。沿西界向南，西二门的灰墙覆着深色瓦脊；再过运动场，西三门只留低矮的平顶砖岗亭。',
   },
   {
     id: 'huxi-yun-lake',

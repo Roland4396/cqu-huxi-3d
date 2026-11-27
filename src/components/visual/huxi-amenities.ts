@@ -134,12 +134,12 @@ export function buildAmenities({ materials: m, box, groundBox, receiveInstance, 
 
   // Paving joints and the copper-like history strip at the historic replica gate plaza (not the east entrance).
   placed('historic-gate-paving', [0, 0], landmarks.historicGate, 1, 1, 0, () => {
-    groundBox(m.path, -0.118, 0.058, -0.086, 0.83, 0.016, 0.574)
-    for (let i = 0; i < 7; i++) groundBox(m.roof, -0.118, 0.068, -0.344 + i * 0.082, 0.81, 0.003, 0.006)
+    groundBox(m.path, -0.118, 0.058, -0.147, 0.83, 0.016, 0.451)
+    for (let i = 0; i < 7; i++) groundBox(m.roof, -0.118, 0.068, -0.345 + i * 0.065, 0.81, 0.003, 0.006)
     // Waterfront steps rise back towards the axis. Each darker nosing
     // follows a genuine half-disc, rather than striping an entire cylinder.
     for (let i = 0; i < 5; i++) {
-      const r = 0.314 - i * 0.034
+      const r = 0.215 - i * 0.024
       const shape = new THREE.Shape()
       shape.absarc(0, 0, r, Math.PI / 2, Math.PI * 1.5, false)
       shape.closePath()
@@ -149,11 +149,11 @@ export function buildAmenities({ materials: m, box, groundBox, receiveInstance, 
         ),
         i % 2 ? m.roof : m.bank,
       )
-      step.position.set(-0.37, 0.096 + i * 0.017, -0.065)
+      step.position.set(-0.37, 0.096 + i * 0.017, -0.147)
     }
-    groundBox(m.bank, -0.153, 0.078, -0.053, 0.185, 0.022, 0.185)
-    groundBox(m.lawn, -0.153, 0.092, -0.053, 0.158, 0.008, 0.158)
-    for (let i = 0; i < 8; i++) box(m.white, 0.18, 0.21, -0.316 + i * 0.066, 0.009, 0.285, 0.009)
+    groundBox(m.bank, -0.211, 0.078, -0.201, 0.185, 0.022, 0.185)
+    groundBox(m.lawn, -0.211, 0.092, -0.201, 0.158, 0.008, 0.158)
+    for (let i = 0; i < 8; i++) box(m.white, -0.287 + i * 0.032, 0.21, -0.366, 0.009, 0.285, 0.009)
   })
 
   placed('yunhu-fountain', [0, 0], mapPoint([1793, 636]), 1, 1, 0, () => {

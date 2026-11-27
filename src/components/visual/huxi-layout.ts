@@ -1,3 +1,5 @@
+import { gatePixels } from './huxi-gate-survey'
+
 /** Traced from the public CQU Huxi plan (2560 × 1805), north up.
  * Source: https://www.cqu.edu.cn/images/huxiditu2560.jpg
  * These are reference-image pixels, NOT surveyed coordinates or metre dimensions.
@@ -15,8 +17,7 @@ export const landmarkPixels = {
   information: [2075, 455],
   teaching: [1790, 542],
   firstLab: [1936, 560],
-  historicGate: [1940, 650],
-  eastGate: [2158, 637],
+  ...gatePixels,
   art: [1870, 725],
   jinLake: [1474, 730],
   fountain: [1653, 638],
@@ -39,8 +40,7 @@ export const landmarkPixels = {
   meiyuan: [1575, 355],
   lanyuan: [1525, 1125],
   heyuan: [1223, 1281],
-  northGate: [1670, 240],
-  westGate: [858, 795],
+  westGate: gatePixels.west1Gate,
 } as const
 export const landmarks = Object.fromEntries(
   Object.entries(landmarkPixels).map(([key, p]) => [key, mapPoint(p)]),
@@ -209,7 +209,7 @@ export const fitnessTrailPixels = [[1742,911],[1793,892],[1844,852],[1904,799],[
 // Compound envelopes, not individual facade parts. Positive bearing is clockwise
 // on the north-up drawing. The same records place the 3D builders and both SVGs.
 export type MassKind = 'song' | 'songGrey' | 'zhu' | 'mei' | 'lan' | 'he' | 'ju'
-  | 'college' | 'shops' | 'hospital' | 'gate' | 'canteen1' | 'canteen2' | 'swim'
+  | 'college' | 'shops' | 'hospital' | 'canteen1' | 'canteen2' | 'swim'
   | 'track' | 'courts' | 'training' | 'science' | 'engineering' | 'energy'
   | 'study' | 'heCanteen' | 'theater' | 'shells' | 'canteen3'
 export type CampusMass = readonly [kind: MassKind, px: number, py: number, width: number,
@@ -226,13 +226,13 @@ export const campusMasses: CampusMass[] = [
   ['mei',1607,326,65,16,0,.60], ['mei',1611,283,55,16,0,.60],
   ['mei',1525,286,60,17,0,.60], ['mei',1525,349,52,54,0,.60],
   ['shops',1418,261,101,20,0,.26], ['shops',1551,253,117,15,0,.24],
-  ['gate',1670,240,42,6,0,.27], ['hospital',1712,248,35,13,0,.23],
+  ['hospital',1712,248,35,13,0,.23],
   ['canteen1',1404,332,106,78,0,.38], ['canteen2',1126,464,78,55,0,.34],
   ['college',1325,518,216,72,-24,.44], ['swim',975,615,85,53,0,.14],
   ['track',1094,581,89,124,0,.08], ['courts',1172,574,58,102,0,.07],
   ['courts',1226,289,42,23,0,.07],
-  ['training',953,698,94,79,0,.28], ['gate',858,795,38,8,90,.21],
-  ['gate',869,1153,28,6,90,.18], ['science',1308,955,129,96,-35,.70],
+  ['training',953,698,94,79,0,.28],
+  ['science',1308,955,129,96,-35,.70],
   ['energy',1142,978,97,90,-26,.86], ['engineering',1240,1075,157,113,-12,.96],
   ['track',947,1072,85,141,0,.08], ['courts',1019,1072,38,140,0,.07],
   ['courts',1089,1215,90,82,0,.07], ['heCanteen',1187,1200,72,49,0,.34],

@@ -6,6 +6,10 @@ import { buildEast } from './huxi-zones-east'
 import { buildNorth } from './huxi-zones-north'
 import { buildSouth, wetlandRise } from './huxi-zones-south'
 import type { ZoneKit } from './huxi-zone-kit'
+import { poolType } from './huxi-wordmark'
+import { buildGates } from './huxi-gates'
+import { eastPool, gatePixel, gateSites, northRoof, westCrown } from './huxi-gate-survey'
+import { campusLetterpress, type GateLettering } from './huxi-letterpress'
 import { buildAmenities } from './huxi-amenities'
 import {
   TREE_CLEARANCE,
@@ -62,11 +66,11 @@ export interface BuildHuxiCampusOptions {
 export const campusViews: Record<CampusView, CampusCameraTarget> = {
   overview: { x: -1.10, z: 1.35, zoom: 0.82, yaw: 0.03, distance: 18 },
   eastGate: {
-    x: 4.55,
+    x: landmarks.eastGate.x,
     z: landmarks.eastGate.z,
-    zoom: 3.1,
-    yaw: 0.92,
-    distance: 18,
+    zoom: 4.05,
+    yaw: 0.84,
+    distance: 39,
   },
   library: { ...landmarks.library, zoom: 2.0, yaw: -0.12, distance: 18 },
   lake: { ...landmarks.lake, zoom: 2.0, yaw: 0.12, distance: 18 },
@@ -81,6 +85,13 @@ export const campusViews: Record<CampusView, CampusCameraTarget> = {
     distance: 18,
   },
 }
+
+// Gate roof seats need not coincide with a surveyed road centreline.
+const gateFlagSeats: Record<string, { x: number; z: number }> = {
+  northGate: mapPoint(gatePixel('northGate', northRoof.x, northRoof.z)),
+  westGate: mapPoint(gatePixel('west1Gate', westCrown.u, westCrown.v)),
+}
+const northGateCenter = mapPoint(gatePixel('northGate', -.124, .066))
 
 /** Camera targets covering all mapped Huxi campus landmarks. */
 export const campusLandmarkViews: Record<string, CampusCameraTarget> = {
@@ -115,8 +126,8 @@ export const campusLandmarkViews: Record<string, CampusCameraTarget> = {
   lanyuan: { ...landmarks.lanyuan, zoom: 1.95, yaw: -0.08, distance: 18 },
   heyuan: { ...landmarks.heyuan, zoom: 2.0, yaw: -0.22, distance: 18 },
   eastGate: { ...campusViews.eastGate },
-  northGate: { ...landmarks.northGate, zoom: 2.55, yaw: 0.05, distance: 18 },
-  westGate: { ...landmarks.westGate, zoom: 2.55, yaw: -0.42, distance: 18 },
+  northGate: { ...northGateCenter, zoom: 13, yaw: -.44, distance: 43 },
+  westGate: { ...landmarks.westGate, zoom: 18, yaw: -2.26, distance: 43 },
   lake: { ...campusViews.lake },
   jinLake: { ...landmarks.jinLake, zoom: 2.2, yaw: -0.16, distance: 18 },
   fountain: { ...landmarks.fountain, zoom: 2.55, yaw: -0.05, distance: 18 },
@@ -134,14 +145,13 @@ const PLACED_LANDMARK_TAGS: Record<string, string> = {
   'library-pergola': 'library',
   'yunhu-fountain': 'lake',
   library: 'library',
-  'east-gate': 'eastGate',
+  ...Object.fromEntries(Object.values(gateSites).map((s) => [s.placed, s.group])),
   sports: 'sports',
   track: 'track',
   'track-furniture': 'track',
   'meiyuan-courts': 'courts',
   'student-center': 'studentCenter',
   'lake-life': 'lake',
-  'historic-gate': '__bg_arch',
   'historic-gate-paving': '__bg_arch',
   'science:1308,955': 'science',
   'engineering:1240,1075': 'engineeringLab',
@@ -191,15 +201,13 @@ const PLACED_LANDMARK_TAGS: Record<string, string> = {
   'he:1188,1301': 'heyuan',
   'he:1258,1301': 'heyuan',
   'ju:1367,1255': 'heyuan',
-  'gate:1670,240': 'northGate',
-  'gate:858,795': 'westGate',
 }
 
 const FOOTPRINT_FLAG_HEIGHTS: Record<string, number> = {
   library: 1.68,
   eastGate: 0.75,
-  northGate: 0.32,
-  westGate: 0.26,
+  northGate: northRoof.y,
+  westGate: westCrown.y,
   sports: 0.96,
   track: 0.11,
   courts: 0.11,
@@ -497,6 +505,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     color?: number,
     castShadow = true,
     roll = 0,
+    rake?: { du: number; dy: number },
   ) {
     ownedGeometries.add(geometry)
     let tag = footprintMode ? currentTag : null
@@ -511,6 +520,11 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     quaternion.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, ry)
     if (roll) quaternion.multiply(tilt.setFromAxisAngle(rollAxis, roll))
     matrix.compose(position.set(x, y, z), quaternion, scale.set(sx, sy, sz))
+    // Shear the depth axis of a raked canopy while retaining one cube batch.
+    if (rake) {
+      matrix.elements[8] += rake.du
+      matrix.elements[9] += rake.dy
+    }
     const worldMatrix = matrix.clone().premultiply(placement)
     batch.matrices.push(worldMatrix)
     if (buildingBounds) {
@@ -557,45 +571,10 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     parent.add(result)
     return result
   }
-  function sign(
-    text: string,
-    x: number,
-    y: number,
-    z: number,
-    w: number,
-    h: number,
-    color: string,
-    font = 'serif',
-    yaw = Math.PI,
-  ) {
-    const canvas = document.createElement('canvas')
-    canvas.width = 1024
-    canvas.height = 160
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    ctx.fillStyle = color
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.font = `600 112px "Noto Serif CJK SC", "Songti SC", ${font}`
-    ctx.fillText(text, 512, 82, 990)
-    const texture = new THREE.CanvasTexture(canvas)
-    texture.colorSpace = THREE.SRGBColorSpace
-    textures.push(texture)
-    const material = new THREE.MeshBasicMaterial({
-      map: texture,
-      // A single coplanar label has no transparent front/back sorting ambiguity.
-      forceSinglePass: true,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
-    if (footprintMode && currentTag) {
-      signEntries.push({ tag: currentTag, material })
-    }
-    const label = mesh(new THREE.PlaneGeometry(w, h), material)
-    label.position.set(x, y, z)
-    label.rotation.y = yaw
-  }
+  const press = campusLetterpress()
+  textures.push(press.texture)
+  const stamp: GateLettering = (id, x, y, z, w, h, yaw = 0) =>
+    press.stamp(id, x, y, z, w, h, yaw, placement, currentTag ?? '', buildingBounds)
 
   function smoothShape(points: number[][]) {
     const curve = new THREE.CatmullRomCurve3(
@@ -707,10 +686,14 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   const waterRegDeepTwilight = new THREE.Color(0x1d505e)
   const waterRegShallowTwilight = new THREE.Color(0x2d6e7e)
 
+  const poolInk = { value: 1 }
+  const poolSign = mapPoint(gatePixel('eastGate', poolType.u, poolType.v + poolType.depth))
   const createWaterMaterial = () =>
     new THREE.ShaderMaterial({
       uniforms: {
         uTime: waterTime,
+        uInk: poolInk,
+        uLetterpress: { value: press.texture },
         uMood: waterMood,
         deep: { value: waterDeepDay.clone() },
         shallow: { value: waterShallowDay.clone() },
@@ -728,6 +711,8 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       fragmentShader: `uniform float uTime; uniform float uMood; uniform vec3 deep; uniform vec3 shallow; uniform vec3 glow; varying vec2 vWater;
       #ifdef USE_COLOR
         varying vec3 vTint;
+        uniform sampler2D uLetterpress;
+        uniform float uInk;
       #endif
       void main(){
         float wave=sin(vWater.x*19.0+vWater.y*9.0+uTime*.7)*sin(vWater.y*24.0-vWater.x*4.0-uTime*.45);
@@ -737,6 +722,18 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
         vec3 c=mix(deep,shallow,.26+broad*.25)+mix(vec3(.055),glow*0.28,uMood)*shimmer+glow*bankGlow;
         #ifdef USE_COLOR
           c=vTint*mix(0.90+broad*.18,.42+broad*.10,uMood)+vec3(.035)*shimmer;
+          // Intersect the reflected sightline with the pool lettering plane.
+          // Only the east basin is in this region; other water keeps its own ink.
+          vec3 eye=vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);
+          if (eye.x>.01 && vWater.x>=${poolSign.x} && vWater.y>=${poolSign.z-poolType.width-.04} && vWater.y<=${poolSign.z+.04}) {
+            float t=(vWater.x-${poolSign.x})/eye.x;
+            vec2 uv=vec2((${poolSign.z}-vWater.y+t*eye.z)/${poolType.width},
+                         (${eastPool.top}+t*eye.y-${poolType.base})/${poolType.height}+.018*wave);
+            if (all(greaterThanEqual(uv,vec2(0))) && all(lessThanEqual(uv,vec2(1)))) {
+              float ink=texture2D(uLetterpress,(vec2(4.,772.)+uv*vec2(1528.,120.))/vec2(2048.,1024.)).a;
+              c=mix(c,vec3(.36,.034,.023),ink*.67*uInk);
+            }
+          }
         #endif
         gl_FragColor=vec4(c,1.0);
         #include <tonemapping_fragment>
@@ -752,7 +749,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   ownedMaterials.add(bgWaterMaterial)
   function bgSurface(shape: THREE.Shape, x: number, z: number, y: number, tint: number) {
     const geo = new THREE.ShapeGeometry(shape, 32).rotateX(-Math.PI / 2)
-    const taggable = footprintMode && currentTag === 'swimPool'
+    const taggable = footprintMode && (currentTag === 'swimPool' || currentTag === 'eastGate')
     const c = new THREE.Color(footprintMode && !taggable ? 0xc6cfcb : tint),
       rgb = new Float32Array(geo.attributes.position.count * 3)
     for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i)
@@ -894,87 +891,11 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     for (let i = 0; i < 3; i++)
       box(materials.roof, 1.1 + i * 0.36, 1.998, 2.05, 0.2, 0.1, 0.25)
 
-    sign('重庆大学', 1.6, 2.22, 1.57, 1.32, 0.23, '#f3e2c5')
+    stamp('library', 1.6, 2.22, 1.57, 1.32, 0.23, Math.PI)
     for (const x of [1.1, 2.1])
       box(materials.steel, x, 2.07, 1.59, 0.02, 0.24, 0.02)
   })
-  placed('historic-gate', [0, 0], landmarks.historicGate, 1, 1, 0, () => {
-    // The carved centre piers are one course taller and broader than the ends.
-    for (let i = 0; i < 4; i++) {
-      const inner = i === 1 || i === 2,
-        z = -0.25 + i * 0.153
-      const courses = inner ? 7 : 5,
-        w = inner ? 0.098 : 0.077
-      for (let j = 0; j < 3; j++)
-        box(materials.roof, 0, 0.078 + j * 0.019, z, w + 0.047 - j * 0.014, 0.022, w + 0.044 - j * 0.014)
-      for (let j = 0; j < courses; j++)
-        instance(
-          cube,
-          materials.coolStone,
-          0,
-          0.146 + j * 0.047,
-          z,
-          w,
-          0.045,
-          w,
-          0,
-          j % 2 ? 0x858c91 : 0x8a9094,
-        )
-      const cap = 0.134 + courses * 0.047
-      instance(cube, materials.coolStone, 0, cap, z, w + 0.023, 0.031, w + 0.024, 0, 0x798389)
-      box(materials.roof, 0, cap + 0.025, z, w, 0.019, w)
-      if (inner)
-        for (let j = 0; j < 4; j++)
-          box(materials.brick, w * 0.51, cap - 0.067 - j * 0.031, z, 0.003, 0.019, 0.016)
-    }
-  })
-  placed('east-gate', [0, 0], landmarks.eastGate, 1, 1, Math.PI / 2, () => {
-    // Local +z faces east; the long facade follows the north–south boundary.
-    // CQU's exterior photo: long pale frame, perforated panels, red lettering,
-    // and a shallow pool by the southern wing. Dimensions are miniature units.
-    groundBox(materials.path, 0, 0.034, 0.025, 2.58, 0.032, 0.37)
-    box(materials.cream, 0, 0.665, 0, 2.5, 0.15, 0.17)
-    box(materials.roof, 0, 0.743, 0, 2.52, 0.008, 0.18)
-    for (const x of [-1.19, -0.29, 0.29, 1.19]) {
-      box(materials.cream, x, 0.318, 0, 0.095, 0.564, 0.15)
-      box(materials.bank, x, 0.067, 0, 0.14, 0.045, 0.2)
-    }
-    for (const center of [-0.74, 0.74]) {
-      // Real open cells, built from shared rail geometry rather than a painted
-      // solid wall or a costly boolean mesh. The entrance lane remains open.
-      for (let row = 0; row <= 4; row++) box(materials.cream, center, 0.28 + row * 0.052, 0, 0.94, 0.03, 0.13)
-      for (let col = 0; col <= 12; col++)
-        box(materials.cream, center - 0.45 + col * 0.075, 0.384, 0, 0.053, 0.22, 0.13)
-    }
-    box(materials.cream, 0.74, 0.54, 0, 0.94, 0.096, 0.13)
-    // The south panel leaves a slot around the university name, as in the photo.
-    sign('重慶大學', -0.76, 0.543, 0.09, 0.79, 0.11, '#bd2724', 'serif', 0)
-    for (const x of [-1.06, -0.84, -0.62, -0.4]) box(materials.steel, x, 0.536, 0.04, 0.008, 0.091, 0.008)
-    // On this rotated site +local x is north, +local z is east.
-    // Water is shared with the river, not with either collectible lake.
-    for (const [cx, cz, len, width] of [
-      [0.33, -0.05, 0.32, 0.3],
-      [-0.65, 0, 0.92, 0.42],
-    ]) {
-      groundBox(materials.bank, cx, 0.069, cz, len + 0.025, 0.021, width + 0.025)
-      const shape = new THREE.Shape()
-      shape.moveTo(-len / 2, -width / 2)
-      shape.lineTo(len / 2, -width / 2)
-      shape.lineTo(len / 2, width / 2)
-      shape.lineTo(-len / 2, width / 2)
-      shape.closePath()
-      bgSurface(shape, cx, cz, 0.083, 0x648d91)
-    }
-    box(materials.ashlar, 0.788, 0.178, -0.134, 0.645, 0.251, 0.052)
-    sign('CHONGQING UNIVERSITY', -0.75, 0.132, 0.221, 0.94, 0.072, '#c92522', 'sans-serif', 0)
-    // Thin panel joints and two compact lamps, with no invented oversized trees.
-    for (let i = 0; i < 12; i++) box(materials.roof, -1.14 + i * 0.208, 0.665, 0.086, 0.004, 0.14, 0.002)
-    for (const x of [-1.29, 1.29]) {
-      box(materials.dark, x, 0.13, 0.16, 0.018, 0.2, 0.018)
-      box(materials.gold, x, 0.235, 0.16, 0.034, 0.026, 0.034)
-    }
-  })
-  const primitives = { cube, gable, cylinder, pane: new THREE.PlaneGeometry(1, 1) }
+  const primitives = { cube, gable, cylinder, sphere, pane: new THREE.PlaneGeometry(1, 1) }
   const kit: ZoneKit = {
     m: materials,
     windowRandom: seeded(0x48555849),
@@ -984,6 +905,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     place: (name, px, py, bearing, draw) =>
       placed(name, [0, 0], mapPoint([px, py]), 1, 1, -THREE.MathUtils.degToRad(bearing), draw),
   }
+  buildGates(kit, stamp)
   buildEast(kit)
   buildNorth(kit)
   buildSouth(kit)
@@ -1449,6 +1371,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       )
     }
   })
+  signEntries.push(...press.bake(root, ownedGeometries, ownedMaterials))
   staticGroup(
     root,
     ownedGeometries,
@@ -1509,10 +1432,11 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   interface FlagBatch {
     posts: THREE.InstancedMesh
     cloth: THREE.InstancedMesh
-    flags: { x: number; y: number; z: number; phase: number }[]
+    flags: { x: number; y: number; z: number; phase: number; scale: number }[]
   }
   let flagBatches: Record<'attended' | 'registered', FlagBatch> | undefined
   const flagMatrix = new THREE.Matrix4()
+  const flagScale = new THREE.Vector3()
   let flagTime: number | undefined
 
   function flutter(batch: FlagBatch) {
@@ -1520,7 +1444,8 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     for (let i = 0; i < batch.flags.length; i++) {
       const f = batch.flags[i]
       flagMatrix.makeRotationY(flagTime === undefined ? 0 : Math.sin(flagTime * 2.1 + f.phase) * 0.14)
-      flagMatrix.setPosition(f.x + 0.01, f.y + 0.445, f.z)
+      flagMatrix.scale(flagScale.setScalar(f.scale))
+      flagMatrix.setPosition(f.x + 0.01*f.scale, f.y + 0.445*f.scale, f.z)
       batch.cloth.setMatrixAt(i, flagMatrix)
     }
     batch.cloth.instanceMatrix.needsUpdate = true
@@ -1646,7 +1571,9 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   const lanternLights = (
     [
       [landmarks.library, 1.45, 0xffbe66, 4.5, 5.8],
-      [landmarks.eastGate, 1.15, 0xffc978, 3.8, 4.8],
+      [mapPoint(gatePixel('eastGate', -.79, .32)), .48, 0xffc978, .84, 1.8],
+      [mapPoint(gatePixel('eastGate', 1.00, .37)), .27, 0xffca8a, .31, 1.14],
+      [mapPoint(gatePixel('northGate', .13, -.20)), .30, 0xffc986, .26, 1.20],
       [landmarks.studentCenter, 1.15, 0xffb85c, 3.8, 5.0],
       [landmarks.lake, 1.35, 0xffc470, 4.0, 5.6],
       [{ x: -2.4, z: -3.2 }, 1.45, 0xffb95e, 3.6, 5.8],
@@ -1843,6 +1770,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
         status === 'attended' ? 1 : status === 'registered' ? 0.62 : 0.24
     }
 
+    poolInk.value = statusOf('eastGate') === 'attended' ? 1 : 0
     lakeStatus = statusOf('lake')
     jinLakeStatus = statusOf('jinLake')
     applyWaterColors(waterMaterial, lakeStatus, currentMoodProgress)
@@ -1857,9 +1785,10 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
         const status = statusOf(key)
         if (status !== 'unvisited') {
           const batch = flagBatches[status]
-          const { x, z } = landmarks[key as keyof typeof landmarks]
-          batch.posts.setMatrixAt(batch.flags.length, flagMatrix.makeTranslation(x, y, z))
-          batch.flags.push({ x, y, z, phase: phaseIndex * 0.73 })
+          const { x, z } = gateFlagSeats[key] ?? landmarks[key as keyof typeof landmarks]
+          const scale = key === 'westGate' ? .48 : key === 'northGate' ? .68 : 1
+          batch.posts.setMatrixAt(batch.flags.length, flagMatrix.makeScale(scale,scale,scale).setPosition(x,y,z))
+          batch.flags.push({ x, y, z, scale, phase: phaseIndex * 0.73 })
         }
         phaseIndex++
       }
@@ -1944,6 +1873,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       root.traverse((object) => {
         if (object instanceof THREE.InstancedMesh) object.dispose()
       })
+      lamplight.dispose()
       lanternLights.forEach(({ light }) => light.dispose())
       ownedGeometries.forEach((g) => g.dispose())
       ownedMaterials.forEach((m) => m.dispose())
