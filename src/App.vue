@@ -602,8 +602,15 @@ onBeforeUnmount(() => {
   right: 18px;
 }
 
+/* Reserve the lower-right part of the shelf for physical inscriptions.
+   Keep the navigation stationary as editions are swapped, camera unchanged. */
+.showcase-canvas-wrap :deep(.campus-scene .campus-view-switch) {
+  left: 18px;
+  transform: none;
+}
+
 .showcase-canvas-wrap.has-folio :deep(.campus-scene .campus-view-switch) {
-  left: calc(50% + 194px);
+  left: 404px;
   max-width: calc(100% - 424px);
 }
 
@@ -978,6 +985,7 @@ onBeforeUnmount(() => {
 
   .showcase-canvas-wrap :deep(.campus-scene .campus-view-switch) {
     left: 50%;
+    transform: translateX(-50%);
     bottom: 54px;
     max-width: calc(100% - 20px);
   }
@@ -997,5 +1005,12 @@ onBeforeUnmount(() => {
     padding: 7px 11px;
     font-size: 12px;
   }
+}
+/* Scroll the whole phone drawer; shrinking just its venue list would make
+   the last rows unreachable when the Clay controls or a lore card are open. */
+@media (max-width: 600px) {
+  .showcase-folio { max-height: min(25dvh, 224px); overflow-y: auto; }
+  .showcase-folio > *, .showcase-folio .venue-list { flex: none; }
+  .showcase-folio .venue-list { overflow: visible; }
 }
 </style>

@@ -4,6 +4,8 @@ import { campusLamplight } from './huxi-lamplight'
 import { buildHuxiStyleProps } from './huxi-style-props'
 import { getCampusStyleMeta, type CampusStyleId } from '@/utils/campus-style'
 import { compactCampus } from './huxi-render-layout'
+import { packCampusInstances } from './huxi-finish-batches'
+import type { HuxiWorldHandle } from './huxi-world-shared'
 import { staticGroup } from './huxi-static'
 import { buildEast } from './huxi-zones-east'
 import { buildNorth } from './huxi-zones-north'
@@ -65,6 +67,7 @@ export interface BuildHuxiCampusOptions {
   switchableFootprint?: boolean
   footprintMode?: boolean
   initialFootprint?: CampusFootprintState | null
+  onStyleReady?: (style: CampusStyleId) => void
 }
 
 export const campusViews: Record<CampusView, CampusCameraTarget> = {
@@ -260,6 +263,9 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   const footprintMode = clayMode || switchable
   const root = new THREE.Group()
   root.name = 'Huxi campus — interpretive miniature'
+  const campusGroup = new THREE.Group()
+  campusGroup.name = 'huxi-maquette'
+  root.add(campusGroup)
   const footprints: Footprint[] = []
   const trees: Canopy[] = []
   const shrubs: Canopy[] = []
@@ -333,7 +339,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
         maxZ: bounds.max.z,
       })
   }
-  let parent: THREE.Group = root
+  let parent: THREE.Group = campusGroup
   let placement = new THREE.Matrix4()
   function placed(
     name: string,
@@ -354,7 +360,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       .multiply(group.scale)
       .applyAxisAngle(THREE.Object3D.DEFAULT_UP, rotation)
     group.position.set(target.x - offset.x, 0, target.z - offset.z)
-    root.add(group)
+    campusGroup.add(group)
     group.updateMatrix()
     parent = group
     placement = group.matrix
@@ -372,7 +378,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       reserve(name, buildingBounds)
       buildingBounds = undefined
     }
-    parent = root
+    parent = campusGroup
     placement = new THREE.Matrix4()
     currentTag = prevTag
   }
@@ -657,7 +663,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       'centripetal',
     )
     const ground =
-      parent === root &&
+      parent === campusGroup &&
       (material === materials.path || material === materials.road || material === materials.trail)
     const key = `${material.uuid}/${currentTag ?? ''}`
     const data = (ground && groundRibbons.get(key)) || {
@@ -1397,12 +1403,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
 
   placed('lake-life', [0, 0], { x: landmarks.lake.x, z: landmarks.lake.z + 0.1 }, 0.7, 0.8, 0, () => {
     // Two swans: readable silhouettes at the lake close-up, not particle effects.
-    const shadowDepth = new THREE.MeshDepthMaterial()
-  ownedMaterials.add(shadowDepth)
-  root.traverse(obj => {
-    if (obj instanceof THREE.Mesh && obj.castShadow) obj.customDepthMaterial = shadowDepth
-  })
-  const swans = new THREE.Group()
+    const swans = new THREE.Group()
     parent.add(swans)
     for (const [x, z, angle] of [
       [0.44, -0.11, 0.15],
@@ -1454,10 +1455,10 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       )
     }
   })
-  signEntries.push(...press.bake(root, ownedGeometries, ownedMaterials))
+  signEntries.push(...press.bake(campusGroup, ownedGeometries, ownedMaterials))
   for (const entry of signEntries) lamplight.print(entry.material)
   staticGroup(
-    root,
+    campusGroup,
     ownedGeometries,
     new Set(Array.from(batches.values(), (b) => b.geometry)),
     registerTaggedMesh,
@@ -1480,7 +1481,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     instanced.castShadow = batch.castShadow
     instanced.receiveShadow = true
     instanced.computeBoundingSphere()
-    root.add(instanced)
+    campusGroup.add(instanced)
     if (
       batch.material === materials.leaves ||
       batch.material === materials.flower ||
@@ -1497,16 +1498,36 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
 
   batches.clear()
   const showLayout = switchable
-    ? compactCampus(root, ownedGeometries, foliageMeshes, waterMaterial, jinWaterMaterial,
+    ? compactCampus(campusGroup, ownedGeometries, foliageMeshes, waterMaterial, jinWaterMaterial,
         new Set(taggedMeshes.get('__bg_arch')?.map(e => e.mesh)), plasterFor)
     : undefined
   showLayout?.(clayMode)
+  // Render lists are siblings of the semantic source: ray sampling and ink outlines
+  // still see exactly the original coloured geometry and never the submission proxies.
+  const display = new THREE.Group()
+  root.add(display)
+  display.add(campusGroup)
+  const packed = switchable
+    ? packCampusInstances(campusGroup, display, foliageMeshes, lamplight, ownedGeometries, ownedMaterials)
+    : undefined
   const roofSeats = roofCandidates.filter(p => !roofObstacles.some(b =>
     b.max.y > p.y + 1e-6 && b.min.x < p.x + 0.056 && b.max.x > p.x - 0.056 &&
     b.min.z < p.z + 0.056 && b.max.z > p.z - 0.056))
-  const styleProps = buildHuxiStyleProps(trees, shrubs, roofSeats, foliageMeshes, lamplight,
+  const sharedShadowDepth = new THREE.MeshDepthMaterial()
+  ownedMaterials.add(sharedShadowDepth)
+  const styleProps = buildHuxiStyleProps(
+    campusGroup,
+    trees,
+    shrubs,
+    roofSeats,
+    foliageMeshes,
+    lamplight,
+    sharedShadowDepth,
     (x, z) => blockedPlant(x, z, 0.056) || wetlandRise(x, z) > 0 ? null :
-      parks.some(poly => insidePolygon(x, z, poly)) ? 0.032 : 0.02)
+      parks.some(poly => insidePolygon(x, z, poly)) ? 0.032 : 0.02,
+    display, packed?.leaves, withNaturalSurfaces,
+    style => { commitStyle(style); options?.onStyleReady?.(style) },
+  )
   roofCandidates.length = roofObstacles.length = 0
   root.add(styleProps.root)
 
@@ -1828,7 +1849,20 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   }
 
   const lastStatus = new Map<string, FootprintStatus>()
+  let lastFootprint: CampusFootprintState | null = null
+  function withNaturalSurfaces(build: () => HuxiWorldHandle) {
+    // A first visit from clay/twilight must produce the same sculpture as a
+    // daylight visit. No render occurs during this synchronous survey transaction.
+    const mood = currentMoodProgress, clay = clayMode && switchable, fp = lastFootprint
+    if (clay) setFootprintMode(false, null)
+    if (mood) setMood(0)
+    try { return build() } finally {
+      if (clay) setFootprintMode(true, fp)
+      if (mood) setMood(mood)
+    }
+  }
   function setFootprint(state: CampusFootprintState | null) {
+    lastFootprint = state
     if (!footprintMode) return false
     const attendedSet = new Set(state?.attended ?? [])
     const registeredSet = new Set(state?.registered ?? [])
@@ -1872,6 +1906,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       }
     }
     if (!changed) return false
+    packed?.refresh()
     for (const entry of signEntries) {
       const status = statusOf(entry.tag)
       entry.material.opacity =
@@ -1950,6 +1985,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     if (jinWaterMaterial !== waterMaterial) {
       applyWaterColors(jinWaterMaterial, jinLakeStatus, t)
     }
+    packed?.palette()
     waterMood.value = t
     lamplight.mood.value = t
     lamplight.count.value = t > 0 ? lanternLights.length : 0
@@ -1959,26 +1995,21 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       light.intensity = maxIntensity * t
     }
   }
-  let currentStyle: CampusStyleId = 'maquette'
-  function setStyle(style: CampusStyleId) {
-    const previousStyle = currentStyle
-    const prevCustom = currentStyle === 'lego' || currentStyle === 'papercut'
-    currentStyle = style
+  function commitStyle(style: CampusStyleId) {
     lamplight.style.value = getCampusStyleMeta(style).index
-    styleProps.setStyle(style)
-    styleProps.update(waterTime.value, currentMoodProgress)
-    const nextCustom = style === 'lego' || style === 'papercut'
-    return (prevCustom || nextCustom) && previousStyle !== style
+  }
+  function setStyle(style: CampusStyleId) {
+    if (!styleProps.setStyle(style)) return false
+    commitStyle(style)
+    return true
   }
   function setBuild(progress: number) {
     lamplight.build.value = THREE.MathUtils.clamp(progress, 0, 1)
   }
-  const shadowDepth = new THREE.MeshDepthMaterial()
-  ownedMaterials.add(shadowDepth)
   root.traverse(obj => {
-    if (obj instanceof THREE.Mesh && obj.castShadow) obj.customDepthMaterial = shadowDepth
+    if (obj instanceof THREE.Mesh && obj.castShadow) obj.customDepthMaterial = sharedShadowDepth
   })
-  const swans = root.getObjectByName('lake-life')!
+  const swans = campusGroup.getObjectByName('lake-life')!
   setMood(0)
   if (footprintMode) setFootprint(options?.initialFootprint ?? null)
   return {
@@ -2002,6 +2033,8 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     },
     setMood,
     setStyle,
+    styleState: styleProps.state,
+    cancelLoads: styleProps.cancelLoads,
     setBuild,
     setFootprint,
     setFootprintMode,
@@ -2027,6 +2060,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       ownedGeometries.forEach((g) => g.dispose())
       ownedMaterials.forEach((m) => m.dispose())
       textures.forEach((t) => t.dispose())
+      root.clear()
     },
   }
 }

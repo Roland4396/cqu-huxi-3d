@@ -86,6 +86,35 @@ function resolveCameraTarget(target: string): CampusCameraTarget {
   return campusViews.overview
 }
 
+/** Three r186's state manager owns four placeholder textures and three scratch
+ * framebuffers with no public disposal hook. Capture constructor allocations
+ * on this private context only. Restore native methods before the first draw. */
+function createOwnedRenderer(canvas: HTMLCanvasElement, gl: WebGL2RenderingContext) {
+  const textures: WebGLTexture[] = [], framebuffers: WebGLFramebuffer[] = []
+  const texture = gl.createTexture, framebuffer = gl.createFramebuffer
+  const t = Object.getOwnPropertyDescriptor(gl, 'createTexture')
+  const f = Object.getOwnPropertyDescriptor(gl, 'createFramebuffer')
+  function releaseScratch() {
+    for (const resource of textures) gl.deleteTexture(resource)
+    for (const resource of framebuffers) gl.deleteFramebuffer(resource)
+    textures.length = framebuffers.length = 0
+  }
+  try {
+    gl.createTexture = () => { const r = texture.call(gl); if (r) textures.push(r); return r }
+    gl.createFramebuffer = () => { const r = framebuffer.call(gl); if (r) framebuffers.push(r); return r }
+    const renderer = new THREE.WebGLRenderer({canvas, context:gl, alpha:true, antialias:true})
+    return {renderer, releaseRenderer() { renderer.dispose(); releaseScratch() }}
+  } catch (error) {
+    releaseScratch()
+    throw error
+  } finally {
+    if (t) Object.defineProperty(gl, 'createTexture', t)
+    else Reflect.deleteProperty(gl, 'createTexture')
+    if (f) Object.defineProperty(gl, 'createFramebuffer', f)
+    else Reflect.deleteProperty(gl, 'createFramebuffer')
+  }
+}
+
 /** Compatible scene lifecycle; the former abstract summit is now a Huxi miniature. */
 export function createSummitScene(
   host: HTMLElement,
@@ -99,12 +128,7 @@ export function createSummitScene(
     powerPreference: 'default',
   })
   if (!context) throw new Error('WebGL2 unavailable')
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    context,
-    alpha: true,
-    antialias: true,
-  })
+  const {renderer, releaseRenderer} = createOwnedRenderer(canvas, context)
   const targetPixelRatio = () => Math.min(window.devicePixelRatio || 1, 2)
   renderer.setClearColor(0x000000, 0)
   renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -119,9 +143,15 @@ export function createSummitScene(
   const camera = new THREE.OrthographicCamera(-8, 8, 6, -6, 0.1, 90)
   let campus: ReturnType<typeof buildHuxiCampus>
   try {
-    campus = buildHuxiCampus(options)
+    campus = buildHuxiCampus({
+      ...options,
+      onStyleReady: style => {
+        if (disposed || lost) return
+        activateStyle(style)
+      },
+    })
   } catch (error) {
-    renderer.dispose()
+    releaseRenderer()
     renderer.forceContextLoss()
     canvas.remove()
     throw error
@@ -177,7 +207,8 @@ export function createSummitScene(
   let selectedTarget = options?.initialTarget || 'overview'
   let tween: gsap.core.Tween | undefined
   let selectedMood: CampusMood = options?.initialMood || 'day'
-  let selectedStyle: CampusStyleId = options?.initialStyle || 'maquette'
+  let selectedStyle: CampusStyleId = 'maquette'
+  let replayOnReady = false
   let buildTween: gsap.core.Tween | undefined
   const buildState = { progress: 1 }
   let moodProgress = selectedMood === 'twilight' ? 1 : 0
@@ -239,7 +270,20 @@ export function createSummitScene(
   }
   function positionCamera(force: boolean) {
     const halfWidth = halfHeight * aspect
-    const zoom = view.zoom * THREE.MathUtils.lerp(1, halfHeight / Math.max(5.1, 7.15 / aspect), view.detail)
+    const styleZoomScale =
+      view.detail > 0.01
+        ? 1
+        : selectedStyle === 'snow'
+          ? 0.80
+          : selectedStyle === 'shanshui' || selectedStyle === 'papercut'
+            ? 0.86
+            : selectedStyle === 'anime'
+              ? 0.92
+              : 1
+    const zoom =
+      view.zoom *
+      styleZoomScale *
+      THREE.MathUtils.lerp(1, halfHeight / Math.max(5.1, 7.15 / aspect), view.detail)
     const frustumShift = (offsetState.ratio * 2 * halfWidth) / zoom
     const yaw = 0.59 + view.yaw + dragOffset + pointerX * 0.075
     if (
@@ -411,21 +455,29 @@ export function createSummitScene(
     })
   }
 
-  function setStyle(style: CampusStyleId, animateLego = false) {
-    if (disposed || lost) return
+  function activateStyle(style: CampusStyleId) {
+    if (style !== selectedStyle) renderer.shadowMap.needsUpdate = true
     selectedStyle = style
-    const shadowDirty = campus.setStyle(style)
-    if (shadowDirty) renderer.shadowMap.needsUpdate = true
     applyMood(moodProgress, true)
-    if (style === 'lego' && animateLego) {
-      playBuildUp()
-    } else {
+    if (style === 'lego' && replayOnReady) playBuildUp()
+    else {
       buildTween?.kill()
       buildTween = undefined
       buildState.progress = 1
       applyBuild(1)
       render()
     }
+  }
+  function setStyle(style: CampusStyleId, animateLego = false) {
+    if (disposed || lost) return
+    if (style !== selectedStyle && buildTween) {
+      buildTween.kill()
+      buildTween = undefined
+      buildState.progress = 1
+      applyBuild(1)
+    }
+    replayOnReady = animateLego
+    if (campus.setStyle(style)) activateStyle(style)
   }
   function setMood(mood: CampusMood, animated = true) {
     if (disposed || lost) return
@@ -438,6 +490,7 @@ export function createSummitScene(
     } else if (moodProgress !== moodTo) {
       moodProgress = moodTo
       applyMood(moodProgress)
+      campus.update(elapsed)
       render()
     }
   }
@@ -469,7 +522,7 @@ export function createSummitScene(
   }
   function setFootprintMode(enabled: boolean, state: CampusFootprintState | null) {
     if (disposed || lost || !campus.setFootprintMode(enabled, state)) return
-    renderer.shadowMap.needsUpdate = true
+    // The two finish indices describe the same casters; the flags do not cast.
     render()
   }
   function setFootprint(state: CampusFootprintState | null) {
@@ -484,11 +537,13 @@ export function createSummitScene(
       return
     }
     const animatedStyle =
+      selectedStyle === 'lego' ||
       selectedStyle === 'anime' ||
       selectedStyle === 'holo' ||
       selectedStyle === 'autumn' ||
       selectedStyle === 'snow' ||
-      selectedStyle === 'shanshui'
+      selectedStyle === 'shanshui' ||
+      selectedStyle === 'papercut'
     const idle =
       !dragging &&
       !tween?.isActive() &&
@@ -596,6 +651,7 @@ export function createSummitScene(
       offsetTween = undefined
       moodProgress = selectedMood === 'twilight' ? 1 : 0
       applyMood(moodProgress)
+      campus.update(elapsed)
       offsetState.ratio = targetOffsetRatio
       Object.assign(view, poseFor(selectedTarget))
       pointerX = 0
@@ -619,7 +675,7 @@ export function createSummitScene(
     dispose()
     onContextLost()
   }
-  campus.setStyle(selectedStyle)
+  campus.setStyle(options?.initialStyle ?? 'maquette')
   applyMood(moodProgress, true)
   const observer = new ResizeObserver(([entry]) => {
     resize(Math.round(entry.contentRect.width), Math.round(entry.contentRect.height))
@@ -635,6 +691,7 @@ export function createSummitScene(
   function dispose() {
     if (disposed) return
     disposed = true
+    campus.cancelLoads()
     activityMarkers = []
     tween?.kill()
     moodMoving = false
@@ -656,7 +713,7 @@ export function createSummitScene(
     function releaseGpu() {
       campus.dispose()
       sun.shadow.dispose()
-      renderer.dispose()
+      releaseRenderer()
       if (!lost) renderer.forceContextLoss()
     }
     // Detach synchronously, but don't make the driver delete programs and
@@ -677,9 +734,6 @@ export function createSummitScene(
     }
   }
   try {
-    // Compile with the real studio rig (including hidden editions / flags).
-    // No off-screen draws or extra shadow atlas; subsequent switches are uniform writes.
-    renderer.compile(scene, camera)
     resize(host.clientWidth, host.clientHeight)
   } catch (error) {
     dispose()
@@ -688,7 +742,28 @@ export function createSummitScene(
   return {
     setActive, focusLandmark, focusPoint, setCameraOffset,
     setMood, setStyle, playBuildUp, setFootprint, setFootprintMode, setActivityMarkers, dispose,
+    styleState: campus.styleState,
+    // Sample the actual submitted camera and the engraved face, not a guessed
+    // screen-space anchor. Queried only by the opt-in integration harness.
+    survey: () => campus.planting.footprints.filter(f => f.name === 'east-gate' || f.name === 'historic-gate'),
+    plaqueBounds: () => {
+      let result: {left:number; top:number; right:number; bottom:number} | undefined
+      scene.traverseVisible(o => {
+        if (o.name !== 'collector-inscription' || !(o instanceof THREE.Mesh)) return
+        const p = new THREE.Vector3(), a = o.geometry.attributes.position
+        const r = host.getBoundingClientRect()
+        const xs: number[] = [], ys: number[] = []
+        for (let i=0; i<a.count; ++i) {
+          p.fromBufferAttribute(a,i).applyMatrix4(o.matrixWorld).project(camera)
+          xs.push(r.x+(p.x+1)*r.width/2)
+          ys.push(r.y+(1-p.y)*r.height/2)
+        }
+        result = {left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...ys),bottom:Math.max(...ys)}
+      })
+      return result
+    },
     metrics: () => ({
+      buildProgress: buildState.progress,
       calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
       programs: renderer.info.programs?.length ?? 0,

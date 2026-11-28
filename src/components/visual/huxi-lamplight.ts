@@ -316,6 +316,7 @@ export function campusLamplight() {
     material: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial,
     surfaceClass = 0,
   ) => {
+    material.userData.huxiSurfaceClass = surfaceClass
     const classUniform = { value: surfaceClass }
     material.onBeforeCompile = (shader) => {
       if (shader.uniforms.dfgLUT) dfg.add(shader.uniforms.dfgLUT)
@@ -374,8 +375,37 @@ export function campusLamplight() {
           }`)
     }
   }
+  // Brick build-up wave without re-tinting authentic LEGO ABS plastic colors.
+  function installBrickBuild(material: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial) {
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.huxiStyle = style
+      shader.uniforms.huxiBuild = build
+      shader.vertexShader =
+        'uniform float huxiStyle, huxiBuild;\nvarying float huxiBuildVis;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          huxiBuildVis = 1.0;
+          if (huxiStyle > 0.5 && huxiStyle < 1.5 && huxiBuild < 0.999) {
+            vec4 _hpLocal = vec4(transformed, 1.0);
+            #ifdef USE_INSTANCING
+              _hpLocal = instanceMatrix * _hpLocal;
+            #endif
+            vec4 _hp = modelMatrix * _hpLocal;
+            ${buildLayer}
+          }`,
+        )
+      shader.fragmentShader =
+        'varying float huxiBuildVis;\n' +
+        shader.fragmentShader.replace(
+          '#include <color_fragment>',
+          '#include <color_fragment>\nif (huxiBuildVis < 0.04) discard;',
+        )
+    }
+  }
   return {
     print,
+    installBrickBuild,
     count,
     style,
     build,

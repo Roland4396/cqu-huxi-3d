@@ -250,3 +250,8 @@ export const campusMasses: CampusMass[] = [
   ['lan',1461,1171,73,22,45,.60], ['lan',1491,1198,67,20,-45,.60],
   ['study',2000,914,66,78,0,.36], ['study',2121,886,77,140,0,.36],
 ]
+
+export const huxiHash = (n: number) => {
+  const v = Math.sin(n * 127.1 + 311.7) * 43758.5453123
+  return v - Math.floor(v)
+}
