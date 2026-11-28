@@ -452,3 +452,253 @@ html[data-campus-mood='twilight'] .campus-east-gate-pin::after,
     animation-duration: 0.01ms !important;
   }
 }
+
+/* ===== 风格工坊 · Huxi 8-Edition Style Studio ===== */
+.huxi-style-dock {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 6px;
+  max-width: calc(100% - 220px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: 999px;
+  border: 1px solid var(--vellum-border-strong);
+  background: var(--vellum-bg-strong);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--vellum-shadow);
+  white-space: nowrap;
+  transition: left 0.22s ease;
+}
+.huxi-style-dock.has-folio {
+  left: calc(50% + 148px);
+  max-width: calc(100% - 540px);
+}
+.huxi-style-dock::-webkit-scrollbar {
+  display: none;
+}
+.huxi-style-dock__tag {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--color-on-surface-variant);
+  padding: 0 6px 0 5px;
+  border-right: 1px solid var(--color-outline-variant);
+  flex-shrink: 0;
+}
+.huxi-style-dock button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-on-surface-variant);
+  flex-shrink: 0;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+.huxi-style-dock button i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--st-accent, var(--color-primary));
+  flex-shrink: 0;
+}
+.huxi-style-dock button:hover {
+  background: rgba(25, 23, 21, 0.08);
+  color: var(--color-on-surface);
+}
+.huxi-style-dock button.is-active {
+  background: var(--st-accent, var(--color-primary));
+  color: #fffcf6;
+}
+.huxi-style-dock button.is-active i {
+  background: #fffcf6;
+}
+.huxi-style-dock__action {
+  margin-left: 3px;
+  border: 1px solid rgba(208, 16, 18, 0.35);
+  background: rgba(208, 16, 18, 0.1);
+  color: #b41012 !important;
+}
+.huxi-style-dock__action:hover {
+  background: #d01012 !important;
+  color: #fff !important;
+}
+.huxi-ink-seal {
+  position: absolute;
+  top: 98px;
+  right: 20px;
+  z-index: 6;
+  width: 34px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  border: 2px solid #b33224;
+  border-radius: 3px;
+  background: rgba(179, 50, 36, 0.08);
+  color: #b33224;
+  font-family: 'Songti SC', 'Noto Serif CJK SC', serif;
+  font-size: 16px;
+  font-weight: 700;
+  writing-mode: vertical-rl;
+  letter-spacing: 0.18em;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgba(179, 50, 36, 0.35);
+}
+
+/* Style-matched exhibit atmospheres (Day & Twilight) */
+html[data-campus-style='lego'] .huxi-showcase,
+.huxi-showcase[data-style='lego'] {
+  background:
+    radial-gradient(circle at 60% 44%, rgba(255, 255, 255, 0.85) 0%, rgba(226, 232, 238, 0.15) 66%),
+    radial-gradient(rgba(130, 144, 158, 0.24) 1.4px, transparent 1.6px),
+    linear-gradient(160deg, #e8ecf0 0%, #f4f6f9 100%);
+  background-size: auto, 18px 18px, auto;
+}
+html[data-campus-mood='twilight'][data-campus-style='lego'] .huxi-showcase,
+.huxi-showcase.is-twilight[data-style='lego'] {
+  background:
+    radial-gradient(circle at 58% 44%, rgba(44, 68, 96, 0.42) 0%, transparent 66%),
+    radial-gradient(rgba(104, 132, 164, 0.2) 1.3px, transparent 1.6px),
+    linear-gradient(160deg, #10161e 0%, #19232f 100%);
+  background-size: auto, 18px 18px, auto;
+}
+
+html[data-campus-style='shanshui'] .huxi-showcase,
+.huxi-showcase[data-style='shanshui'] {
+  background:
+    radial-gradient(circle at 56% 42%, rgba(248, 243, 228, 0.82) 0%, rgba(212, 200, 172, 0.2) 68%),
+    repeating-linear-gradient(0deg, rgba(139, 122, 86, 0.045) 0 1px, transparent 1px 6px),
+    linear-gradient(160deg, #e6dec8 0%, #f1ead6 100%);
+}
+html[data-campus-mood='twilight'][data-campus-style='shanshui'] .huxi-showcase,
+.huxi-showcase.is-twilight[data-style='shanshui'] {
+  background:
+    radial-gradient(circle at 56% 44%, rgba(44, 72, 82, 0.5) 0%, transparent 68%),
+    linear-gradient(160deg, #131d22 0%, #1d2c33 100%);
+}
+
+html[data-campus-style='anime'] .huxi-showcase,
+.huxi-showcase[data-style='anime'] {
+  background: linear-gradient(175deg, #bae2ff 0%, #e4f3ff 54%, #f9f6ea 100%);
+}
+html[data-campus-mood='twilight'][data-campus-style='anime'] .huxi-showcase,
+.huxi-showcase.is-twilight[data-style='anime'] {
+  background: linear-gradient(172deg, #211838 0%, #5c2d56 48%, #c7695c 86%, #eda36a 100%);
+}
+
+html[data-campus-style='papercut'] .huxi-showcase,
+.huxi-showcase[data-style='papercut'] {
+  background:
+    radial-gradient(circle at 58% 44%, rgba(247, 239, 228, 0.85) 0%, transparent 68%),
+    repeating-linear-gradient(135deg, rgba(125, 99, 70, 0.045) 0 1px, transparent 1px 9px),
+    linear-gradient(160deg, #e2d6c6 0%, #efe6da 100%);
+}
+html[data-campus-mood='twilight'][data-campus-style='papercut'] .huxi-showcase,
+.huxi-showcase.is-twilight[data-style='papercut'] {
+  background:
+    radial-gradient(circle at 54% 48%, rgba(126, 68, 28, 0.42) 0%, rgba(36, 24, 18, 0.3) 50%, #120d0a 86%);
+}
+
+html[data-campus-style='holo'],
+.huxi-showcase[data-style='holo'] {
+  --color-primary: #0eb8d4;
+  --color-on-primary: #051118;
+  --color-on-surface: #e0f7ff;
+  --color-on-surface-variant: #7cb4c7;
+  --color-surface-container-lowest: #0a1824;
+  --color-surface-container-low: #0e2130;
+  --color-outline-variant: #193c50;
+  --vellum-bg-strong: rgba(8, 22, 33, 0.94);
+  --vellum-border-strong: rgba(24, 200, 232, 0.3);
+  --topbar-bg: rgba(7, 18, 28, 0.94);
+  --topbar-divider: rgba(24, 200, 232, 0.2);
+}
+html[data-campus-style='holo'] .huxi-showcase,
+.huxi-showcase[data-style='holo'] {
+  background:
+    radial-gradient(circle at 56% 46%, rgba(16, 68, 94, 0.45) 0%, transparent 66%),
+    linear-gradient(0deg, rgba(25, 201, 232, 0.09) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(25, 201, 232, 0.09) 1px, transparent 1px),
+    #061019;
+  background-size: auto, 34px 34px, 34px 34px, auto;
+}
+
+html[data-campus-style='autumn'] .huxi-showcase,
+.huxi-showcase[data-style='autumn'] {
+  background:
+    radial-gradient(circle at 54% 40%, rgba(255, 243, 212, 0.82) 0%, rgba(226, 186, 108, 0.16) 66%),
+    linear-gradient(160deg, #eadec4 0%, #f5ebd4 100%);
+}
+html[data-campus-mood='twilight'][data-campus-style='autumn'] .huxi-showcase,
+.huxi-showcase.is-twilight[data-style='autumn'] {
+  background:
+    radial-gradient(circle at 54% 46%, rgba(102, 66, 36, 0.42) 0%, transparent 70%),
+    linear-gradient(160deg, #171416 0%, #241c1b 100%);
+}
+
+html[data-campus-style='snow'] .huxi-showcase,
+.huxi-showcase[data-style='snow'] {
+  background: linear-gradient(175deg, #d5e5f6 0%, #edf4fc 56%, #f8fbff 100%);
+}
+html[data-campus-mood='twilight'][data-campus-style='snow'] .huxi-showcase,
+.huxi-showcase.is-twilight[data-style='snow'] {
+  background:
+    radial-gradient(circle at 54% 44%, rgba(40, 68, 108, 0.44) 0%, transparent 70%),
+    linear-gradient(160deg, #0d1522 0%, #162235 100%);
+}
+
+@media (max-width: 1023px) {
+  .huxi-style-dock,
+  .huxi-style-dock.has-folio {
+    top: 62px;
+    left: 50%;
+    max-width: calc(100% - 20px);
+    padding: 3px 5px;
+    gap: 2px;
+  }
+  .huxi-style-dock button {
+    padding: 4px 7px;
+    font-size: 10.5px;
+  }
+}
+
+/* The compass is three lines high. Give the studio a separate shelf below
+   it on phones, even with the replay action and the landmark drawer open. */
+@media (max-width: 600px) {
+  .huxi-style-dock, .huxi-style-dock.has-folio {
+    top: 92px;
+    left: 10px;
+    right: 10px;
+    width: max-content;
+    max-width: calc(100% - 20px);
+    margin-inline: auto;
+    transform: none;
+    transition: none;
+    display: grid;
+    grid-template-columns: 24px repeat(4, minmax(0, 1fr));
+    padding: 4px 6px;
+    border-radius: 14px;
+  }
+  .huxi-style-dock__tag {
+    grid-row: 1 / span 2;
+    writing-mode: vertical-rl;
+    justify-self: center;
+    padding: 3px 4px;
+  }
+  .huxi-style-dock button { justify-content: center; }
+  .huxi-style-dock__action { grid-column: 2 / -1; margin: 0; }
+  .huxi-ink-seal { top: 176px; right: 12px; }
+}
+.huxi-showcase[data-style='holo'] .huxi-style-dock button.is-active,
+.huxi-showcase[data-style='autumn'] .huxi-style-dock button.is-active { color: #10212a; }
+.huxi-showcase[data-style='holo'] .scene-halo {
+  background: radial-gradient(ellipse at 52% 53%, #0a344185, transparent 65%);
+}

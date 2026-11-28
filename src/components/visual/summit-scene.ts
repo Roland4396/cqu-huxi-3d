@@ -16,15 +16,57 @@ import {
   type CampusMarkerBinding,
 } from './campus-activity-markers'
 import type { CampusMood } from '@/utils/campus-mood'
+import type { CampusStyleId } from '@/utils/campus-style'
 
-export type { CampusMood }
+export type { CampusMood, CampusStyleId }
 
 export interface SummitSceneOptions {
+  switchableFootprint?: boolean
   footprintMode?: boolean
   initialTarget?: string | null
   initialMood?: CampusMood
+  initialStyle?: CampusStyleId
   initialOffsetX?: number
   initialFootprint?: CampusFootprintState | null
+}
+
+// Resolve sRGB endpoints to linear colours once. A mood tick only mutates
+// the existing lights, water and material uniforms.
+function rig(sun: number, sunIntensity: number, sky: number, ground: number,
+             hemiIntensity: number, rim: number, rimIntensity: number, exposure: number) {
+  return {
+    sunColor: new THREE.Color(sun), sunIntensity,
+    hemiSky: new THREE.Color(sky), hemiGround: new THREE.Color(ground), hemiIntensity,
+    rimColor: new THREE.Color(rim), rimIntensity, exposure,
+  }
+}
+const daylight = {
+  day: rig(0xffe3b8, 3.25, 0xf3efe4, 0x3d5258, 2.15, 0xb8dce3, 1.35, 1.18),
+  twilight: rig(0x7fa8d6, 0.95, 0x3b5e7d, 0x16242c, 1.15, 0xe8a85a, 0.9, 1.12),
+}
+const scanRig = rig(0x62ecff, 1.05, 0x4ed8f0, 0x081a28, 0.72, 0xffb84d, 1.1, 1.24)
+const lightRigs = {
+  maquette: daylight, lego: daylight, holo: { day: scanRig, twilight: scanRig },
+  anime: {
+    day: rig(0xfff8e2, 3.4, 0xd8eeff, 0x7088b8, 2.25, 0xbee8ff, 1.5, 1.18),
+    twilight: rig(0xff9c66, 2.05, 0xb874b8, 0x523156, 1.35, 0xff7e78, 1.85, 1.14),
+  },
+  shanshui: {
+    day: rig(0xfff4d8, 2.25, 0xf8f3e4, 0x88998e, 1.45, 0xd4e5dd, 0.95, 1.04),
+    twilight: rig(0xdfb888, 1.15, 0x6c899a, 0x283a42, 1.25, 0x86b0ba, 0.95, 1.12),
+  },
+  papercut: {
+    day: rig(0xfff2dc, 3.0, 0xfff8ec, 0x9a8872, 2.1, 0xf0dfc6, 1.2, 1.14),
+    twilight: rig(0xffa95c, 0.85, 0x4b3f54, 0x281e1a, 0.88, 0xffaf54, 1.4, 1.2),
+  },
+  autumn: {
+    day: rig(0xffe1a8, 3.45, 0xfff4df, 0x6e5f44, 2.15, 0xffdba0, 1.45, 1.18),
+    twilight: rig(0xe89c5a, 1.1, 0x7e6d94, 0x2a2024, 1.15, 0xdc8b5e, 1.05, 1.18),
+  },
+  snow: {
+    day: rig(0xf4f9ff, 2.95, 0xe6f2ff, 0x6e839e, 2.25, 0xcce4ff, 1.4, 1.14),
+    twilight: rig(0x9fc2f0, 1.05, 0x587aa8, 0x1f2d40, 1.25, 0x95b8ec, 1.1, 1.14),
+  },
 }
 
 function resolveCameraTarget(target: string): CampusCameraTarget {
@@ -85,37 +127,16 @@ export function createSummitScene(
     throw error
   }
   scene.add(campus.root)
-  const moodPalette = {
-    day: {
-      sunColor: new THREE.Color(0xffe3b8),
-      sunIntensity: 3.25,
-      hemiSky: new THREE.Color(0xf3efe4),
-      hemiGround: new THREE.Color(0x3d5258),
-      hemiIntensity: 2.15,
-      rimColor: new THREE.Color(0xb8dce3),
-      rimIntensity: 1.35,
-      exposure: 1.18,
-    },
-    twilight: {
-      sunColor: new THREE.Color(0x7fa8d6),
-      sunIntensity: 0.95,
-      hemiSky: new THREE.Color(0x3b5e7d),
-      hemiGround: new THREE.Color(0x16242c),
-      hemiIntensity: 1.15,
-      rimColor: new THREE.Color(0xe8a85a),
-      rimIntensity: 0.9,
-      exposure: 1.12,
-    },
-  }
+  const palette = lightRigs.maquette
   const hemi = new THREE.HemisphereLight(
-    moodPalette.day.hemiSky,
-    moodPalette.day.hemiGround,
-    moodPalette.day.hemiIntensity,
+    palette.day.hemiSky,
+    palette.day.hemiGround,
+    palette.day.hemiIntensity,
   )
   scene.add(hemi)
   const sun = new THREE.DirectionalLight(
-    moodPalette.day.sunColor,
-    moodPalette.day.sunIntensity,
+    palette.day.sunColor,
+    palette.day.sunIntensity,
   )
   sun.target.position.set(-1.30, 0, 1.56)
   scene.add(sun.target)
@@ -134,8 +155,8 @@ export function createSummitScene(
   sun.shadow.bias = -0.00015
   scene.add(sun)
   const rim = new THREE.DirectionalLight(
-    moodPalette.day.rimColor,
-    moodPalette.day.rimIntensity,
+    palette.day.rimColor,
+    palette.day.rimIntensity,
   )
   rim.position.set(5, 5, 6)
   scene.add(rim)
@@ -156,8 +177,11 @@ export function createSummitScene(
   let selectedTarget = options?.initialTarget || 'overview'
   let tween: gsap.core.Tween | undefined
   let selectedMood: CampusMood = options?.initialMood || 'day'
-  let moodTween: gsap.core.Tween | undefined
-  const moodState = { progress: selectedMood === 'twilight' ? 1 : 0 }
+  let selectedStyle: CampusStyleId = options?.initialStyle || 'maquette'
+  let buildTween: gsap.core.Tween | undefined
+  const buildState = { progress: 1 }
+  let moodProgress = selectedMood === 'twilight' ? 1 : 0
+  let moodFrom = moodProgress, moodTo = moodProgress, moodStart = 0, moodMoving = false
   let targetOffsetRatio = THREE.MathUtils.clamp(
     options?.initialOffsetX || 0,
     -0.4,
@@ -303,79 +327,119 @@ export function createSummitScene(
     render()
   }
   let appliedMood = NaN
-  function applyMood(progress: number) {
+  let appliedStyleKey = ''
+  function applyMood(progress: number, force = false) {
     const t = THREE.MathUtils.clamp(progress, 0, 1)
-    if (t === appliedMood) return
+    if (!force && t === appliedMood && appliedStyleKey === selectedStyle) return
     appliedMood = t
+    appliedStyleKey = selectedStyle
+    const palette = lightRigs[selectedStyle]
     sun.color.lerpColors(
-      moodPalette.day.sunColor,
-      moodPalette.twilight.sunColor,
+      palette.day.sunColor,
+      palette.twilight.sunColor,
       t,
     )
     sun.intensity = THREE.MathUtils.lerp(
-      moodPalette.day.sunIntensity,
-      moodPalette.twilight.sunIntensity,
+      palette.day.sunIntensity,
+      palette.twilight.sunIntensity,
       t,
     )
     hemi.color.lerpColors(
-      moodPalette.day.hemiSky,
-      moodPalette.twilight.hemiSky,
+      palette.day.hemiSky,
+      palette.twilight.hemiSky,
       t,
     )
     hemi.groundColor.lerpColors(
-      moodPalette.day.hemiGround,
-      moodPalette.twilight.hemiGround,
+      palette.day.hemiGround,
+      palette.twilight.hemiGround,
       t,
     )
     hemi.intensity = THREE.MathUtils.lerp(
-      moodPalette.day.hemiIntensity,
-      moodPalette.twilight.hemiIntensity,
+      palette.day.hemiIntensity,
+      palette.twilight.hemiIntensity,
       t,
     )
     rim.color.lerpColors(
-      moodPalette.day.rimColor,
-      moodPalette.twilight.rimColor,
+      palette.day.rimColor,
+      palette.twilight.rimColor,
       t,
     )
     rim.intensity = THREE.MathUtils.lerp(
-      moodPalette.day.rimIntensity,
-      moodPalette.twilight.rimIntensity,
+      palette.day.rimIntensity,
+      palette.twilight.rimIntensity,
       t,
     )
     renderer.toneMappingExposure = THREE.MathUtils.lerp(
-      moodPalette.day.exposure,
-      moodPalette.twilight.exposure,
+      palette.day.exposure,
+      palette.twilight.exposure,
       t,
     )
     campus.setMood(t)
   }
-  function setMood(mood: CampusMood, animated = true) {
+
+  function applyBuild(progress: number) {
+    campus.setBuild(progress)
+    sun.shadow.intensity = THREE.MathUtils.smoothstep(progress, 0.78, 1)
+  }
+  function playBuildUp() {
     if (disposed || lost) return
-    selectedMood = mood
-    const target = mood === 'twilight' ? 1 : 0
-    moodTween?.kill()
-    moodTween = undefined
-    if (!animated || !active) {
-      const unchanged = moodState.progress === target
-      moodState.progress = target
-      applyMood(target)
-      if (!unchanged) render()
+    buildTween?.kill()
+    buildTween = undefined
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !active) {
+      buildState.progress = 1
+      applyBuild(1)
+      render()
       return
     }
-    moodTween = gsap.to(moodState, {
-      progress: target,
-      duration: 0.95,
-      ease: 'power2.inOut',
+    buildState.progress = 0.02
+    applyBuild(0.02)
+    render()
+    buildTween = gsap.to(buildState, {
+      progress: 1,
+      duration: 2.35,
+      ease: 'power2.out',
       onUpdate: () => {
-        applyMood(moodState.progress)
+        applyBuild(buildState.progress)
+        if (!active) render()
       },
       onComplete: () => {
-        moodState.progress = target
-        applyMood(target)
-        moodTween = undefined
+        buildState.progress = 1
+        applyBuild(1)
+        buildTween = undefined
         render()
       },
     })
+  }
+
+  function setStyle(style: CampusStyleId, animateLego = false) {
+    if (disposed || lost) return
+    selectedStyle = style
+    const shadowDirty = campus.setStyle(style)
+    if (shadowDirty) renderer.shadowMap.needsUpdate = true
+    applyMood(moodProgress, true)
+    if (style === 'lego' && animateLego) {
+      playBuildUp()
+    } else {
+      buildTween?.kill()
+      buildTween = undefined
+      buildState.progress = 1
+      applyBuild(1)
+      render()
+    }
+  }
+  function setMood(mood: CampusMood, animated = true) {
+    if (disposed || lost) return
+    selectedMood = mood
+    moodTo = mood === 'twilight' ? 1 : 0
+    moodMoving = animated && active && moodProgress !== moodTo
+    if (moodMoving) {
+      moodFrom = moodProgress
+      moodStart = performance.now()
+    } else if (moodProgress !== moodTo) {
+      moodProgress = moodTo
+      applyMood(moodProgress)
+      render()
+    }
   }
   function setCameraOffset(offsetXRatio: number, animated = false) {
     if (disposed || lost) return
@@ -403,6 +467,11 @@ export function createSummitScene(
       },
     })
   }
+  function setFootprintMode(enabled: boolean, state: CampusFootprintState | null) {
+    if (disposed || lost || !campus.setFootprintMode(enabled, state)) return
+    renderer.shadowMap.needsUpdate = true
+    render()
+  }
   function setFootprint(state: CampusFootprintState | null) {
     if (disposed || lost) return
     if (campus.setFootprint(state)) render()
@@ -414,14 +483,31 @@ export function createSummitScene(
       previous = now
       return
     }
+    const animatedStyle =
+      selectedStyle === 'anime' ||
+      selectedStyle === 'holo' ||
+      selectedStyle === 'autumn' ||
+      selectedStyle === 'snow' ||
+      selectedStyle === 'shanshui'
     const idle =
       !dragging &&
       !tween?.isActive() &&
-      !moodTween?.isActive() &&
+      !moodMoving &&
+      !buildTween?.isActive() &&
       !offsetTween?.isActive() &&
+      !animatedStyle &&
       Math.abs(targetPointerX - pointerX) < 0.003
     const idleInterval = Math.min(1200, Math.max(120, lastRenderMs * 4))
     if (now - previous < (idle ? idleInterval : 32)) return
+    // Reuse the scene clock: no tween, callbacks or temporary colours to
+    // allocate on a mood change, including a reversal partway through.
+    if (moodMoving) {
+      const u = THREE.MathUtils.clamp((now - moodStart) / 950, 0, 1)
+      const eased = u < 0.5 ? 4*u*u*u : 1 - 4*(1-u)*(1-u)*(1-u)
+      moodProgress = THREE.MathUtils.lerp(moodFrom, moodTo, eased)
+      applyMood(moodProgress)
+      moodMoving = u < 1
+    }
     elapsed += Math.min((now - previous) / 1000, 0.1)
     previous = now
     pointerX += (targetPointerX - pointerX) * 0.07
@@ -499,12 +585,17 @@ export function createSummitScene(
       frame = requestAnimationFrame(animate)
     } else {
       tween?.kill()
-      moodTween?.kill()
-      moodTween = undefined
+      if (buildTween) {
+        buildTween.kill()
+        buildTween = undefined
+        buildState.progress = 1
+        applyBuild(1)
+      }
+      moodMoving = false
       offsetTween?.kill()
       offsetTween = undefined
-      moodState.progress = selectedMood === 'twilight' ? 1 : 0
-      applyMood(moodState.progress)
+      moodProgress = selectedMood === 'twilight' ? 1 : 0
+      applyMood(moodProgress)
       offsetState.ratio = targetOffsetRatio
       Object.assign(view, poseFor(selectedTarget))
       pointerX = 0
@@ -528,7 +619,8 @@ export function createSummitScene(
     dispose()
     onContextLost()
   }
-  applyMood(moodState.progress)
+  campus.setStyle(selectedStyle)
+  applyMood(moodProgress, true)
   const observer = new ResizeObserver(([entry]) => {
     resize(Math.round(entry.contentRect.width), Math.round(entry.contentRect.height))
   })
@@ -545,8 +637,9 @@ export function createSummitScene(
     disposed = true
     activityMarkers = []
     tween?.kill()
-    moodTween?.kill()
-    moodTween = undefined
+    moodMoving = false
+    buildTween?.kill()
+    buildTween = undefined
     offsetTween?.kill()
     offsetTween = undefined
     cancelAnimationFrame(frame)
@@ -584,6 +677,9 @@ export function createSummitScene(
     }
   }
   try {
+    // Compile with the real studio rig (including hidden editions / flags).
+    // No off-screen draws or extra shadow atlas; subsequent switches are uniform writes.
+    renderer.compile(scene, camera)
     resize(host.clientWidth, host.clientHeight)
   } catch (error) {
     dispose()
@@ -591,6 +687,13 @@ export function createSummitScene(
   }
   return {
     setActive, focusLandmark, focusPoint, setCameraOffset,
-    setMood, setFootprint, setActivityMarkers, dispose,
+    setMood, setStyle, playBuildUp, setFootprint, setFootprintMode, setActivityMarkers, dispose,
+    metrics: () => ({
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      programs: renderer.info.programs?.length ?? 0,
+      geometries: renderer.info.memory.geometries,
+      textures: renderer.info.memory.textures,
+    }),
   }
 }

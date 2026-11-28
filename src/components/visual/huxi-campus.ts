@@ -1,6 +1,9 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { campusLamplight } from './huxi-lamplight'
+import { buildHuxiStyleProps } from './huxi-style-props'
+import { getCampusStyleMeta, type CampusStyleId } from '@/utils/campus-style'
+import { compactCampus } from './huxi-render-layout'
 import { staticGroup } from './huxi-static'
 import { buildEast } from './huxi-zones-east'
 import { buildNorth } from './huxi-zones-north'
@@ -59,6 +62,7 @@ export interface CampusFootprintState {
 }
 
 export interface BuildHuxiCampusOptions {
+  switchableFootprint?: boolean
   footprintMode?: boolean
   initialFootprint?: CampusFootprintState | null
 }
@@ -251,13 +255,20 @@ function seeded(seed: number) {
  * Repeated architectural details are instanced by geometry/material, not draw calls.
  */
 export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
-  const footprintMode = !!options?.footprintMode
+  let clayMode = !!options?.footprintMode
+  const switchable = !!options?.switchableFootprint
+  const footprintMode = clayMode || switchable
   const root = new THREE.Group()
   root.name = 'Huxi campus — interpretive miniature'
   const footprints: Footprint[] = []
   const trees: Canopy[] = []
   const shrubs: Canopy[] = []
   const plantingPaths: { points: number[][]; width: number }[] = []
+  // Sample actual flat box faces in their placed (rotated/scaled) frame.
+  // Conservative world AABBs veto roof furniture, overlapping wings and gables
+  // across compounds. A gate with a raked canopy never becomes a seat.
+  const roofCandidates: { x: number; y: number; z: number; hex: number }[] = []
+  const roofObstacles: THREE.Box3[] = []
   let buildingBounds: THREE.Box3 | undefined
   let currentTag: string | null = null
 
@@ -354,6 +365,9 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       // Instanced details were collected in world space; ordinary meshes include
       // the final roof/sign/track transforms, not their unplaced local geometry.
       group.updateWorldMatrix(true, true)
+      group.traverse(o => {
+        if (o instanceof THREE.Mesh) roofObstacles.push(new THREE.Box3().setFromObject(o))
+      })
       buildingBounds.union(new THREE.Box3().setFromObject(group))
       reserve(name, buildingBounds)
       buildingBounds = undefined
@@ -366,17 +380,22 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   const ownedGeometries = new Set<THREE.BufferGeometry>()
   const ownedMaterials = new Set<THREE.Material>()
   const lamplight = campusLamplight()
-  const mat = (color: number, roughness = 0.82, extra?: Partial<THREE.MeshStandardMaterialParameters>) => {
+  const mat = (
+    color: number,
+    roughness = 0.82,
+    extra?: Partial<THREE.MeshStandardMaterialParameters>,
+    surfaceClass = 0,
+  ) => {
     const m = new THREE.MeshStandardMaterial({ color, roughness, ...extra })
-    lamplight.install(m)
+    lamplight.install(m, surfaceClass)
     ownedMaterials.add(m)
     return m
   }
   // Chalk, grass, masonry and painted courts are diffuse at maquette scale.
   // Keep actual glass, copper, steel and the flag finishes on the PBR path.
-  const matte = (color: number) => {
+  const matte = (color: number, surfaceClass = 0) => {
     const m = new THREE.MeshLambertMaterial({ color })
-    lamplight.install(m)
+    lamplight.install(m, surfaceClass)
     ownedMaterials.add(m)
     return m
   }
@@ -385,25 +404,25 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     tileRoof: matte(0xffffff),
     warmStone: matte(0xffffff),
     coolStone: matte(0xffffff),
-    glassDim: mat(0x3a5060, 0.39, { metalness: 0.13, emissive: 0x3a5060, emissiveIntensity: 0 }),
-    dormLit: mat(0x465964, 0.38, { emissive: 0xffc062, emissiveIntensity: 0 }),
-    labLit: mat(0x526973, 0.32, { emissive: 0xf6dcaa, emissiveIntensity: 0 }),
+    glassDim: mat(0x3a5060, 0.39, { metalness: 0.13, emissive: 0x3a5060, emissiveIntensity: 0 }, 5),
+    dormLit: mat(0x465964, 0.38, { emissive: 0xffc062, emissiveIntensity: 0 }, 5),
+    labLit: mat(0x526973, 0.32, { emissive: 0xf6dcaa, emissiveIntensity: 0 }, 5),
     blueRoof: matte(0x8497a1),
     shale: matte(0x4a4f54),
     vermilion: matte(0xc63a28),
     sandstone: matte(0xc2a68d),
     ashlar: matte(0xc5bfb0),
     porcelain: matte(0xeceff2),
-    apron: matte(0x2d6fa8),
+    apron: matte(0x2d6fa8, 3),
     terracotta: matte(0xb54e38),
     shell: matte(0xd8d3cc),
-    trail: matte(0xd97254),
-    base: mat(0x24343b, 0.88, { metalness: 0.06 }),
-    ground: matte(0x879970),
-    lawn: matte(0x7a9860),
-    bank: matte(0xe2dac0),
-    path: matte(0xddd4b6),
-    road: matte(0x5d6e6e),
+    trail: matte(0xd97254, 4),
+    base: mat(0x24343b, 0.88, { metalness: 0.06 }, 2),
+    ground: matte(0x879970, 3),
+    lawn: matte(0x7a9860, 3),
+    bank: matte(0xe2dac0, 4),
+    path: matte(0xddd4b6, 4),
+    road: matte(0x5d6e6e, 4),
     brick: matte(0xb53d2c),
     red: matte(0xc2422e),
     copper: mat(0xc95a3d, 0.44, { metalness: 0.28 }),
@@ -414,22 +433,22 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       metalness: 0.22,
       emissive: 0xf7b44a,
       emissiveIntensity: 0,
-    }),
+    }, 5),
     steel: mat(0xacb8b8, 0.36, { metalness: 0.32 }),
     gold: mat(0xebb962, 0.36, {
       metalness: 0.34,
       emissive: 0xf4b252,
       emissiveIntensity: 0,
-    }),
+    }, 2),
     white: matte(0xf3eee0),
     wood: matte(0x916e4b),
-    field: matte(0x5e8b62),
-    track: matte(0xc2694f),
-    leaves: matte(0x7d9758),
-    courtBlue: matte(0x4e8da6),
-    courtSurround: matte(0x5d8278),
-    meadow: matte(0x94a86e),
-    flower: matte(0xffffff),
+    field: matte(0x5e8b62, 3),
+    track: matte(0xc2694f, 4),
+    leaves: matte(0x7d9758, 1),
+    courtBlue: matte(0x4e8da6, 4),
+    courtSurround: matte(0x5d8278, 3),
+    meadow: matte(0x94a86e, 3),
+    flower: matte(0xffffff, 1),
   }
   const recessOriginals = new Set<THREE.Material>([
     materials.dark,
@@ -508,8 +527,9 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     rake?: { du: number; dy: number },
   ) {
     ownedGeometries.add(geometry)
+    const finish = material, roofTint = color
     let tag = footprintMode ? currentTag : null
-    if (plasterMaterials && tag === '__bg_arch') {
+    if (!switchable && plasterMaterials && tag === '__bg_arch') {
       material = plasterFor(material)
       color = undefined
       tag = null // immutable background; never participates in flag/status swaps
@@ -529,7 +549,21 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     batch.matrices.push(worldMatrix)
     if (buildingBounds) {
       if (!geometry.boundingBox) geometry.computeBoundingBox()
-      buildingBounds.union(geometry.boundingBox!.clone().applyMatrix4(worldMatrix))
+      const bounds = geometry.boundingBox!.clone().applyMatrix4(worldMatrix)
+      buildingBounds.union(bounds)
+      if (bounds.max.y > 0.22) roofObstacles.push(bounds)
+      const isGate = parent.name.includes('gate')
+      if (geometry === cube && !roll && !rake && bounds.max.y > 0.24 &&
+          (!isGate || (parent.name === 'east-gate' && y === 0.744)) && sy < 0.18) {
+        const e = worldMatrix.elements
+        const w = Math.hypot(e[0], e[2]), d = Math.hypot(e[8], e[10])
+        const nx = Math.floor(w / 0.17), nz = Math.floor(d / 0.17)
+        const hex = roofTint ?? (finish as THREE.MeshLambertMaterial).color.getHex()
+        for (let i = 0; i < nx; ++i) for (let j = 0; j < nz; ++j) {
+          const u = (i + 0.5) / nx - 0.5, v = (j + 0.5) / nz - 0.5
+          roofCandidates.push({ x: e[12] + u*e[0] + v*e[8], z: e[14] + u*e[2] + v*e[10], y: bounds.max.y, hex })
+        }
+      }
     }
     if (color !== undefined) batch.colors[batch.matrices.length - 1] = color
   }
@@ -558,7 +592,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   function mesh(geometry: THREE.BufferGeometry, material: THREE.Material, y = 0) {
     ownedGeometries.add(geometry)
     ownedMaterials.add(material)
-    const bg = !!plasterMaterials && currentTag === '__bg_arch'
+    const bg = !switchable && !!plasterMaterials && currentTag === '__bg_arch'
     const result = new THREE.Mesh(
       geometry,
       bg && !(material instanceof THREE.ShaderMaterial) && !(material instanceof THREE.MeshBasicMaterial)
@@ -695,6 +729,8 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
         uInk: poolInk,
         uLetterpress: { value: press.texture },
         uMood: waterMood,
+        uStyle: lamplight.style,
+        uBuild: lamplight.build,
         deep: { value: waterDeepDay.clone() },
         shallow: { value: waterShallowDay.clone() },
         glow: { value: new THREE.Color(0xf4b252) },
@@ -708,13 +744,14 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
         vTint=color;
       #endif
       vWater=(modelMatrix*vec4(position,1.0)).xz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-      fragmentShader: `uniform float uTime; uniform float uMood; uniform vec3 deep; uniform vec3 shallow; uniform vec3 glow; varying vec2 vWater;
+      fragmentShader: `uniform float uTime; uniform float uMood; uniform float uStyle; uniform float uBuild; uniform vec3 deep; uniform vec3 shallow; uniform vec3 glow; varying vec2 vWater;
       #ifdef USE_COLOR
         varying vec3 vTint;
         uniform sampler2D uLetterpress;
         uniform float uInk;
       #endif
       void main(){
+        if (uStyle > 0.5 && uStyle < 1.5 && uBuild < 0.22) discard;
         float wave=sin(vWater.x*19.0+vWater.y*9.0+uTime*.7)*sin(vWater.y*24.0-vWater.x*4.0-uTime*.45);
         float broad=sin(vWater.y*2.8+vWater.x*1.1)*.5+.5;
         float shimmer=pow(max(wave,0.0),12.0);
@@ -722,6 +759,45 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
         vec3 c=mix(deep,shallow,.26+broad*.25)+mix(vec3(.055),glow*0.28,uMood)*shimmer+glow*bankGlow;
         #ifdef USE_COLOR
           c=vTint*mix(0.90+broad*.18,.42+broad*.10,uMood)+vec3(.035)*shimmer;
+        #endif
+        if (uStyle > 0.5 && uStyle < 1.5) {
+          // LEGO 1x1 translucent light-blue stud tiles
+          vec2 tileUV = vWater * 8.5;
+          vec2 tf = fract(tileUV);
+          float te = 1.0 - smoothstep(0.02, 0.08, min(min(tf.x, 1.0 - tf.x), min(tf.y, 1.0 - tf.y)));
+          float sd = 1.0 - smoothstep(0.18, 0.30, length(tf - 0.5));
+          float sh = 0.5 + 0.5 * sin(floor(tileUV.x) * 1.7 + floor(tileUV.y) * 2.3 + uTime * 1.4);
+          c = mix(vec3(0.04, 0.34, 0.62), vec3(0.16, 0.68, 0.94), 0.45 + 0.35 * sh);
+          c = mix(c, vec3(0.70, 0.94, 1.0), sd * 0.24) * (1.0 - te * 0.28);
+          c += vec3(0.04, 0.22, 0.36) * uMood * (0.4 + 0.4 * sh);
+        } else if (uStyle > 1.5 && uStyle < 2.5) {
+          // Song Dynasty ink-wash ripple water
+          float rip = abs(sin(vWater.x * 12.0 + sin(vWater.y * 6.5 + uTime * 0.55) * 1.8));
+          float ln = 1.0 - smoothstep(0.04, 0.16, rip);
+          c = mix(vec3(0.27, 0.51, 0.47), vec3(0.05, 0.18, 0.24), ln * 0.45 + uMood * 0.35);
+        } else if (uStyle > 2.5 && uStyle < 3.5) {
+          // Shinkai anime sparkling cerulean / sunset water
+          float glt = pow(max(0.0, sin(vWater.x * 18.0 + uTime * 1.9) * sin(vWater.y * 20.0 - uTime * 1.5)), 10.0);
+          c = mix(vec3(0.14, 0.58, 0.88), mix(vec3(.23,.18,.39),vec3(.56,.26,.26),broad), uMood) + mix(vec3(0.88, 0.96, 1.0), vec3(1.0, 0.82, 0.62), uMood) * glt * 0.95;
+        } else if (uStyle > 3.5 && uStyle < 4.5) {
+          // Paper-cut stepped concentric ripples
+          float rng = fract(length(vWater - vec2(${landmarks.lake.x.toFixed(2)}, ${landmarks.lake.z.toFixed(2)})) * 4.5);
+          float cut = 1.0 - smoothstep(0.0, 0.12, rng);
+          c = mix(vec3(0.56, 0.75, 0.80), vec3(0.74, 0.86, 0.89), smoothstep(0.2, 0.8, rng)) - cut * 0.12;
+          c = mix(c, mix(vec3(.29,.16,.068),vec3(.69,.41,.15),rng) + cut*.09, uMood);
+        } else if (uStyle > 4.5 && uStyle < 5.5) {
+          // Cyber neon data-flow streamlines
+          float flow = smoothstep(0.55, 0.95, sin(vWater.y * 14.0 - uTime * 3.4 + sin(vWater.x * 4.5) * 1.5));
+          c = vec3(0.01, 0.10, 0.18) + vec3(0.14, 0.80, 1.0) * (0.11 + 0.56 * flow);
+        } else if (uStyle > 5.5 && uStyle < 6.5) {
+          // Golden autumn reflection tint
+          c = mix(c, vec3(0.30, 0.45, 0.36), 0.22) + vec3(0.50, 0.34, 0.08) * (0.12 + 0.15 * broad);
+        } else if (uStyle > 6.5) {
+          // Winter frosted slate-ice mirror
+          float iw = 0.5 + 0.5 * sin(vWater.x * 7.0 + vWater.y * 10.0 + uTime * 0.35);
+          c = mix(vec3(0.26, 0.40, 0.50), vec3(0.72, 0.82, 0.90), 0.35 + 0.25 * iw) * (1.0 - 0.45 * uMood);
+        }
+        #ifdef USE_COLOR
           // Intersect the reflected sightline with the pool lettering plane.
           // Only the east basin is in this region; other water keeps its own ink.
           vec3 eye=vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);
@@ -731,7 +807,9 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
                          (${eastPool.top}+t*eye.y-${poolType.base})/${poolType.height}+.018*wave);
             if (all(greaterThanEqual(uv,vec2(0))) && all(lessThanEqual(uv,vec2(1)))) {
               float ink=texture2D(uLetterpress,(vec2(4.,772.)+uv*vec2(1528.,120.))/vec2(2048.,1024.)).a;
-              c=mix(c,vec3(.36,.034,.023),ink*.67*uInk);
+              vec3 metal = uStyle == 5. ? vec3(.96,.49,.12) : vec3(.36,.034,.023);
+              float seated = uStyle == 1. ? smoothstep(.34,.48,uBuild) : 1.;
+              c=mix(c,metal,ink*.67*uInk*seated);
             }
           }
         #endif
@@ -750,14 +828,14 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   function bgSurface(shape: THREE.Shape, x: number, z: number, y: number, tint: number) {
     const geo = new THREE.ShapeGeometry(shape, 32).rotateX(-Math.PI / 2)
     const taggable = footprintMode && (currentTag === 'swimPool' || currentTag === 'eastGate')
-    const c = new THREE.Color(footprintMode && !taggable ? 0xc6cfcb : tint),
+    const c = new THREE.Color(!switchable && footprintMode && !taggable ? 0xc6cfcb : tint),
       rgb = new Float32Array(geo.attributes.position.count * 3)
     for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i)
     geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3))
     const surface = mesh(geo, bgWaterMaterial, y)
     surface.position.x = x
     surface.position.z = z
-    surface.userData.campusTag = taggable ? currentTag : null
+    surface.userData.campusTag = taggable ? currentTag : switchable ? '__bg_water' : null
   }
   const riverShape = polygonShape(huxiRiverPixels)
   bgSurface(riverShape, 0, 0, 0.062, 0x3d8380)
@@ -1319,7 +1397,12 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
 
   placed('lake-life', [0, 0], { x: landmarks.lake.x, z: landmarks.lake.z + 0.1 }, 0.7, 0.8, 0, () => {
     // Two swans: readable silhouettes at the lake close-up, not particle effects.
-    const swans = new THREE.Group()
+    const shadowDepth = new THREE.MeshDepthMaterial()
+  ownedMaterials.add(shadowDepth)
+  root.traverse(obj => {
+    if (obj instanceof THREE.Mesh && obj.castShadow) obj.customDepthMaterial = shadowDepth
+  })
+  const swans = new THREE.Group()
     parent.add(swans)
     for (const [x, z, angle] of [
       [0.44, -0.11, 0.15],
@@ -1372,6 +1455,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     }
   })
   signEntries.push(...press.bake(root, ownedGeometries, ownedMaterials))
+  for (const entry of signEntries) lamplight.print(entry.material)
   staticGroup(
     root,
     ownedGeometries,
@@ -1382,6 +1466,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   // Only collectible garden foliage has vertex tint. Keep its shader variant
   // resident and neutralise the multipliers while its material is plaster.
   const naturalTints = new WeakMap<THREE.Mesh, Float32Array>()
+  const foliageMeshes: THREE.Object3D[] = []
   for (const batch of batches.values()) {
     const instanced = new THREE.InstancedMesh(batch.geometry, batch.material, batch.matrices.length)
     batch.matrices.forEach((m, i) => instanced.setMatrixAt(i, m))
@@ -1396,6 +1481,13 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     instanced.receiveShadow = true
     instanced.computeBoundingSphere()
     root.add(instanced)
+    if (
+      batch.material === materials.leaves ||
+      batch.material === materials.flower ||
+      (batch.geometry === cylinder && batch.material === materials.wood)
+    ) {
+      foliageMeshes.push(instanced)
+    }
     if (footprintMode && batch.tag) {
       if (instanced.instanceColor)
         naturalTints.set(instanced, new Float32Array(instanced.instanceColor.array))
@@ -1404,6 +1496,19 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   }
 
   batches.clear()
+  const showLayout = switchable
+    ? compactCampus(root, ownedGeometries, foliageMeshes, waterMaterial, jinWaterMaterial,
+        new Set(taggedMeshes.get('__bg_arch')?.map(e => e.mesh)), plasterFor)
+    : undefined
+  showLayout?.(clayMode)
+  const roofSeats = roofCandidates.filter(p => !roofObstacles.some(b =>
+    b.max.y > p.y + 1e-6 && b.min.x < p.x + 0.056 && b.max.x > p.x - 0.056 &&
+    b.min.z < p.z + 0.056 && b.max.z > p.z - 0.056))
+  const styleProps = buildHuxiStyleProps(trees, shrubs, roofSeats, foliageMeshes, lamplight,
+    (x, z) => blockedPlant(x, z, 0.056) || wetlandRise(x, z) > 0 ? null :
+      parks.some(poly => insidePolygon(x, z, poly)) ? 0.032 : 0.02)
+  roofCandidates.length = roofObstacles.length = 0
+  root.add(styleProps.root)
 
   // Footprint mode materials & architectural miniature roof flags
   // Strictly added AFTER trees, shrubs, and footprints are finalized.
@@ -1434,6 +1539,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     cloth: THREE.InstancedMesh
     flags: { x: number; y: number; z: number; phase: number; scale: number }[]
   }
+  let flagGroup: THREE.Group | undefined
   let flagBatches: Record<'attended' | 'registered', FlagBatch> | undefined
   const flagMatrix = new THREE.Matrix4()
   const flagScale = new THREE.Vector3()
@@ -1547,6 +1653,8 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     ownedGeometries.add(pennantGeo)
 
     const group = new THREE.Group()
+    flagGroup = group
+    group.visible = clayMode
     group.name = 'footprint-flags'
     root.add(group)
     const capacity = Object.keys(FOOTPRINT_FLAG_HEIGHTS).length
@@ -1673,7 +1781,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     status: FootprintStatus,
     t: number,
   ) {
-    if (!footprintMode || status === 'attended') {
+    if (!clayMode || status === 'attended') {
       target.uniforms.deep.value.lerpColors(waterDeepDay, waterDeepTwilight, t)
       target.uniforms.shallow.value.lerpColors(
         waterShallowDay,
@@ -1725,7 +1833,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     const attendedSet = new Set(state?.attended ?? [])
     const registeredSet = new Set(state?.registered ?? [])
     const statusOf = (tag: string): FootprintStatus => {
-      if (attendedSet.has(tag)) return 'attended'
+      if (!clayMode || attendedSet.has(tag)) return 'attended'
       if (registeredSet.has(tag)) return 'registered'
       return 'unvisited'
     }
@@ -1783,7 +1891,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       let phaseIndex = 0
       for (const [key, y] of Object.entries(FOOTPRINT_FLAG_HEIGHTS)) {
         const status = statusOf(key)
-        if (status !== 'unvisited') {
+        if (clayMode && status !== 'unvisited') {
           const batch = flagBatches[status]
           const { x, z } = gateFlagSeats[key] ?? landmarks[key as keyof typeof landmarks]
           const scale = key === 'westGate' ? .48 : key === 'northGate' ? .68 : 1
@@ -1801,19 +1909,33 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     return true
   }
 
+  function setFootprintMode(enabled: boolean, state: CampusFootprintState | null) {
+    if (!switchable || enabled === clayMode) return false
+    clayMode = enabled
+    showLayout!(enabled)
+    if (flagGroup) flagGroup.visible = enabled
+    lastStatus.clear()
+    setFootprint(state)
+    return true
+  }
+
   function setMood(progress: number) {
     const t = THREE.MathUtils.clamp(progress, 0, 1)
     currentMoodProgress = t
-    for (const pair of moodColorPairs)
+    for (let i = 0; i < moodColorPairs.length; i++) {
+      const pair = moodColorPairs[i]
       pair.material.color.lerpColors(pair.day, pair.twilight, t)
+    }
     materials.glassDim.emissiveIntensity = 0.15 * t
     materials.dormLit.emissiveIntensity = 1.65 * t
     materials.labLit.emissiveIntensity = 1.25 * t
     materials.glass.emissiveIntensity = 1.55 * t
     materials.glass.roughness = THREE.MathUtils.lerp(0.24, 0.18, t)
     materials.gold.emissiveIntensity = 0.55 * t
-    for (const pair of footprintMoodPairs)
+    for (let i = 0; i < footprintMoodPairs.length; i++) {
+      const pair = footprintMoodPairs[i]
       pair.material.color.lerpColors(pair.day, pair.twilight, t)
+    }
     if (plasterMaterials && registeredMaterials) {
       plasterMaterials.recess.emissiveIntensity = 0.12 * t
       registeredMaterials.main.emissiveIntensity = 0.2 * t
@@ -1829,12 +1951,33 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       applyWaterColors(jinWaterMaterial, jinLakeStatus, t)
     }
     waterMood.value = t
+    lamplight.mood.value = t
     lamplight.count.value = t > 0 ? lanternLights.length : 0
-    for (const { light, maxIntensity } of lanternLights) {
+    for (let i = 0; i < lanternLights.length; i++) {
+      const { light, maxIntensity } = lanternLights[i]
       // Keep the light count (and hence the program key) stable across moods.
       light.intensity = maxIntensity * t
     }
   }
+  let currentStyle: CampusStyleId = 'maquette'
+  function setStyle(style: CampusStyleId) {
+    const previousStyle = currentStyle
+    const prevCustom = currentStyle === 'lego' || currentStyle === 'papercut'
+    currentStyle = style
+    lamplight.style.value = getCampusStyleMeta(style).index
+    styleProps.setStyle(style)
+    styleProps.update(waterTime.value, currentMoodProgress)
+    const nextCustom = style === 'lego' || style === 'papercut'
+    return (prevCustom || nextCustom) && previousStyle !== style
+  }
+  function setBuild(progress: number) {
+    lamplight.build.value = THREE.MathUtils.clamp(progress, 0, 1)
+  }
+  const shadowDepth = new THREE.MeshDepthMaterial()
+  ownedMaterials.add(shadowDepth)
+  root.traverse(obj => {
+    if (obj instanceof THREE.Mesh && obj.castShadow) obj.customDepthMaterial = shadowDepth
+  })
   const swans = root.getObjectByName('lake-life')!
   setMood(0)
   if (footprintMode) setFootprint(options?.initialFootprint ?? null)
@@ -1858,18 +2001,24 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       water: waterMaterial,
     },
     setMood,
+    setStyle,
+    setBuild,
     setFootprint,
+    setFootprintMode,
     update(time: number) {
       waterTime.value = time
+      lamplight.time.value = time
+      styleProps.update(time, currentMoodProgress)
       // The water shader animates; the swan silhouettes retain their map position.
       swans.position.y = Math.sin(time * 0.16) * 0.004
-      if (flagBatches) {
+      if (clayMode && flagBatches) {
         flagTime = time
         flutter(flagBatches.attended)
         flutter(flagBatches.registered)
       }
     },
     dispose() {
+      styleProps.dispose()
       root.traverse((object) => {
         if (object instanceof THREE.InstancedMesh) object.dispose()
       })

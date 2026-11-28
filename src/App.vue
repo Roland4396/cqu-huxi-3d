@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { campusMood, initCampusMood, toggleCampusMood } from '@/utils/campus-mood'
+import {
+  CAMPUS_STYLES,
+  campusStyle,
+  getCampusStyleMeta,
+  initCampusStyle,
+  setCampusStyle,
+  type CampusStyleId,
+} from '@/utils/campus-style'
 import SummitScene from '@/components/visual/SummitScene.vue'
 import HuxiPlanSlice from '@/components/visual/HuxiPlanSlice.vue'
 import {
@@ -23,6 +31,8 @@ const DEFAULT_ATTENDED = [
 const DEFAULT_REGISTERED = ['collegeComplex', 'lanyuan', 'northGate']
 
 const isTwilight = computed(() => campusMood.value === 'twilight')
+const styleMeta = computed(() => getCampusStyleMeta(campusStyle.value))
+const sceneRef = ref<InstanceType<typeof SummitScene> | null>(null)
 const isDesktop = ref(true)
 const folioOpen = ref(true)
 const panelTab = ref<'atlas' | 'plan'>('atlas')
@@ -119,8 +129,17 @@ function onMediaChange() {
   if (!isDesktop.value) folioOpen.value = false
 }
 
+function chooseStyle(id: CampusStyleId) {
+  if (id === campusStyle.value && id === 'lego') {
+    sceneRef.value?.playBuildUp()
+    return
+  }
+  setCampusStyle(id)
+}
+
 onMounted(() => {
   initCampusMood()
+  initCampusStyle()
   mq = window.matchMedia('(min-width: 1024px)')
   isDesktop.value = mq.matches
   folioOpen.value = mq.matches
@@ -133,13 +152,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div :class="['huxi-showcase', { 'is-twilight': isTwilight }]">
+  <div :class="['huxi-showcase', { 'is-twilight': isTwilight }]" :data-style="campusStyle">
     <header class="showcase-topbar">
       <div class="showcase-brand">
         <span class="showcase-seal" aria-hidden="true">虎</span>
         <div class="showcase-brand__text">
           <strong class="showcase-brand__title">重庆大学 · 虎溪校区 1:2500</strong>
-          <span class="showcase-brand__sub font-data">OPEN-SOURCE 3D ARCHITECTURAL MAQUETTE · 32 LANDMARKS</span>
+          <span class="showcase-brand__sub font-data">{{ styleMeta.en }} · 32 LANDMARKS</span>
         </div>
       </div>
 
@@ -190,8 +209,10 @@ onBeforeUnmount(() => {
     <main class="showcase-stage">
       <div :class="['showcase-canvas-wrap', { 'has-folio': isDesktop && folioOpen }]">
         <SummitScene
-          :key="sandboxMode ? 'sandbox-clay' : 'real-color'"
+          ref="sceneRef"
+          switchable-footprint
           tabletop
+          :campus-style="campusStyle"
           :footprint-mode="sandboxMode"
           :footprint="sandboxMode ? footprintState : null"
           :focus-target="focusedTarget"
@@ -199,6 +220,42 @@ onBeforeUnmount(() => {
           :camera-offset-x="cameraOffsetX"
           @select-landmark="handleSceneLandmark"
         />
+      </div>
+
+      <div
+        v-if="campusStyle === 'shanshui'"
+        class="huxi-ink-seal"
+        aria-hidden="true"
+      >
+        <span>虎溪</span>
+      </div>
+
+      <div
+        :class="['huxi-style-dock', { 'has-folio': isDesktop && folioOpen }]"
+        role="group"
+        aria-label="风格工坊"
+      >
+        <span class="huxi-style-dock__tag font-data">风格</span>
+        <button
+          v-for="s in CAMPUS_STYLES"
+          :key="s.id"
+          type="button"
+          :class="{ 'is-active': campusStyle === s.id }"
+          :aria-pressed="campusStyle === s.id"
+          :style="{ '--st-accent': s.accent }"
+          @click="chooseStyle(s.id)"
+        >
+          <i />
+          {{ s.short }}
+        </button>
+        <button
+          v-if="campusStyle === 'lego'"
+          type="button"
+          class="huxi-style-dock__action"
+          @click="sceneRef?.playBuildUp()"
+        >
+          重新拼装
+        </button>
       </div>
 
       <button

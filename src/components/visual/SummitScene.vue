@@ -5,6 +5,7 @@ import {
   initCampusMood,
   toggleCampusMood,
 } from '@/utils/campus-mood'
+import type { CampusStyleId } from '@/utils/campus-style'
 import HuxiCampusArt from './HuxiCampusArt.vue'
 import type { CampusFootprintState, CampusView } from './huxi-campus'
 import type { createSummitScene } from './summit-scene'
@@ -27,11 +28,13 @@ const props = withDefaults(
     focusTarget?: string | null
     hoveredVenue?: string | null
     cameraOffsetX?: number
+    switchableFootprint?: boolean
     footprintMode?: boolean
     footprint?: CampusFootprintState | null
     hideViewSwitch?: boolean
     hideCoordinate?: boolean
     tabletop?: boolean
+    campusStyle?: CampusStyleId
   }>(),
   {
     compact: false,
@@ -47,6 +50,7 @@ const props = withDefaults(
     hideViewSwitch: false,
     hideCoordinate: false,
     tabletop: false,
+    campusStyle: 'maquette',
   },
 )
 
@@ -188,9 +192,27 @@ watch(
   { deep: true },
 )
 
+watch(() => props.footprintMode, enabled => {
+  scene?.setFootprintMode(enabled, props.footprint ?? null)
+})
+
 watch(campusMood, (nextMood) => {
   scene?.setMood(nextMood, !reduced.value && !paused.value)
 })
+
+watch(
+  () => props.campusStyle,
+  (nextStyle) => {
+    const id = nextStyle || 'maquette'
+    scene?.setStyle(id, id === 'lego' && !reduced.value && !paused.value)
+  },
+)
+
+function playBuildUp() {
+  scene?.playBuildUp()
+}
+
+defineExpose({ playBuildUp })
 
 function queueInitialize() {
   if (
@@ -286,13 +308,18 @@ async function initialize() {
         unavailable.value = true
       },
       {
+        switchableFootprint: props.switchableFootprint,
         footprintMode: props.footprintMode,
         initialTarget: selectedView.value,
         initialMood: campusMood.value,
+        initialStyle: props.campusStyle || 'maquette',
         initialOffsetX: props.cameraOffsetX ?? 0,
         initialFootprint: props.footprintMode ? (props.footprint ?? null) : undefined,
       },
     )
+    if (new URLSearchParams(location.search).has('audit')) {
+      ;(window as any).__huxi = scene
+    }
     ready.value = true
     syncMotion()
   } catch {
@@ -355,6 +382,7 @@ onBeforeUnmount(() => {
   media?.removeEventListener('change', preferenceChange)
   document.removeEventListener('visibilitychange', syncMotion)
   document.removeEventListener('cqu:page-layer-change', pageLayerChanged)
+  if ((window as any).__huxi === scene) delete (window as any).__huxi
   scene?.dispose()
 })
 </script>
@@ -374,6 +402,7 @@ onBeforeUnmount(() => {
     aria-label="虎溪校园微缩景观"
     :data-campus-view="selectedView"
     :data-campus-mood="campusMood"
+    :data-campus-style="campusStyle"
   >
     <div class="scene-halo" aria-hidden="true" />
     <HuxiCampusArt v-show="!ready || retiring" class="scene-fallback" />
