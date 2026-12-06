@@ -152,16 +152,60 @@ html[data-campus-mood='twilight'] .campus-scene .scene-halo,
 }
 
 .campus-scene .scene-canvas {
-  touch-action: pan-y;
+  touch-action: none;
   cursor: grab;
+  opacity: 0;
+  transform: scale(0.985);
+  will-change: opacity, transform;
+  transition:
+    opacity 0.68s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.76s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.campus-scene.is-revealed .scene-canvas {
+  opacity: 1;
+  transform: scale(1);
+  will-change: auto;
+}
+
+.campus-scene.is-instant .scene-canvas {
+  transition: none;
+}
+
+.campus-scene .scene-coordinate,
+.campus-scene .scene-caption,
+.campus-scene .campus-east-gate-pin {
+  transition:
+    opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.1s,
+    transform 0.46s cubic-bezier(0.22, 1, 0.36, 1) 0.1s;
+}
+
+.campus-scene .campus-view-switch {
+  transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1) 0.1s;
+}
+
+.campus-scene:not(.is-revealed):not(.is-instant) .scene-coordinate,
+.campus-scene:not(.is-revealed):not(.is-instant) .scene-caption {
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+}
+
+.campus-scene:not(.is-revealed):not(.is-instant) .campus-view-switch,
+.campus-scene:not(.is-revealed):not(.is-instant) .campus-east-gate-pin {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.campus-scene.is-instant .scene-coordinate,
+.campus-scene.is-instant .scene-caption,
+.campus-scene.is-instant .campus-east-gate-pin,
+.campus-scene.is-instant .campus-view-switch {
+  transition: none;
 }
 
 .campus-scene .scene-canvas[data-dragging] {
   cursor: grabbing;
-}
-
-.campus-scene[data-campus-view='plan'] .scene-canvas {
-  cursor: default;
 }
 
 .campus-scene .scene-coordinate {

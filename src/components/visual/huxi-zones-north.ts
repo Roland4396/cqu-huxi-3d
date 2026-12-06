@@ -62,7 +62,7 @@ export function buildNorth(k: ZoneKit) {
             wall(x, 0.207, 0, 0.186, 0.34, length, 0xd6b074)
             for (let f = 0; f < 4; f++) {
               part('cube', m.glassDim, x, 0.112 + f * 0.073, 0, 0.189, 0.046, length * 0.86)
-              wall(x, 0.087 + f * 0.073, 0, 0.224, 0.018, length, 0xe5e0d5)
+              wall(x, 0.087 + f * 0.073, 0, 0.224, 0.018, length + 0.008, 0xe5e0d5)
             }
             wall(x, 0.22, length * 0.36, 0.194, 0.35, 0.068, 0x2b3036)
             part('cube', m.labLit, x, 0.218, length * 0.36, 0.198, 0.296, 0.033)

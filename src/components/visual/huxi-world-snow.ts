@@ -208,7 +208,7 @@ function makeEngravedPlaqueTexture(): THREE.CanvasTexture {
   // Engraved refined English subtitle
   ctx.font = '600 29px "Cinzel", "Times New Roman", Georgia, serif'
   ctx.fillStyle = '#E5BF6E'
-  ctx.fillText('FIRST SNOW CRYSTAL GLOBE  ·  1929', 512, 185, 860)
+  ctx.fillText('FIRST SNOW · HUXI · 1929', 512, 185, 860)
 
   const tex = new THREE.CanvasTexture(c)
   tex.colorSpace = THREE.SRGBColorSpace

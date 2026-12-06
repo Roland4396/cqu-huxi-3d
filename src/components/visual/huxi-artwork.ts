@@ -417,7 +417,7 @@ function draw() {
     <ellipse cy="-11" rx="5.5" ry="7" fill="var(--art-canopy-${i % 3})"/></g>`),
   )
   svg.push(`<text transform="translate(${point(landmarks.eastGate.x,.91,landmarks.eastGate.z)})" fill="var(--art-east-label-fill)" stroke="var(--art-east-label-stroke)" stroke-width="2.5" paint-order="stroke" text-anchor="middle" font-size="8">东大门</text>
-    <text x="300" y="309" fill="var(--art-caption-fill)" font-size="8" letter-spacing="3" text-anchor="middle">HUXI · CAMPUS MINIATURE</text></g>`)
+    <text x="300" y="356" fill="var(--art-caption-fill)" font-size="8" letter-spacing="3" text-anchor="middle">重庆大学 · 虎溪校区</text></g>`)
   return svg.join('')
 }
 

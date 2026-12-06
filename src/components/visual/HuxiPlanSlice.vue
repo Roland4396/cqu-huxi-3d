@@ -348,20 +348,20 @@ function handleSelect(venueId: string) {
       },
     ]"
     :role="interactive ? 'group' : undefined"
-    :aria-label="interactive ? '虎溪校区二维建筑测绘选址平面图' : undefined"
+    :aria-label="interactive ? '虎溪校区平面图' : undefined"
     :aria-hidden="!interactive ? 'true' : undefined"
   >
     <div v-if="interactive && !compact" class="huxi-plan-slice__header">
-      <span class="huxi-plan-slice__code">HUXI · 1:2500 PLAN</span>
+      <span class="huxi-plan-slice__code">1:2500 平面图</span>
       <span class="huxi-plan-slice__status">
         <template v-if="selectedMeta">
-          已落钉 · {{ selectedMeta.name }}
+          当前位置 · {{ selectedMeta.name }}
         </template>
         <template v-else-if="isOffMapSelection">
-          非虎溪校内坐标
+          未在图内
         </template>
         <template v-else>
-          点击图纸建筑节点直接选址
+          点击节点查看对应地标
         </template>
       </span>
     </div>
@@ -564,7 +564,7 @@ function handleSelect(venueId: string) {
             <line x1="75" y1="-4" x2="75" y2="4" class="plan-scale-line" />
             <line x1="150" y1="-6" x2="150" y2="6" class="plan-scale-line" />
             <text x="75" y="-12" text-anchor="middle" class="plan-meta-text">
-              1:2500 · HUXI
+              1:2500
             </text>
           </g>
         </g>
@@ -615,12 +615,12 @@ function handleSelect(venueId: string) {
       </template>
       <template v-else-if="isOffMapSelection">
         <span class="huxi-plan-slice__lore">
-          当前选择为线上或校外地点，活动不会标注在虎溪校内三维沙盘上。
+          所选位置不在虎溪校区平面图范围内。
         </span>
       </template>
       <template v-else>
         <span class="huxi-plan-slice__lore">
-          点击图纸上任意建筑坐标即可同步落钉，也可直接从下方列表选择地点。
+          点击平面图上的地标节点，即可在三维视图中定位查看。
         </span>
       </template>
     </div>

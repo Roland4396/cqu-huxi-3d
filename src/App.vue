@@ -157,8 +157,8 @@ onBeforeUnmount(() => {
       <div class="showcase-brand">
         <span class="showcase-seal" aria-hidden="true">虎</span>
         <div class="showcase-brand__text">
-          <strong class="showcase-brand__title">重庆大学 · 虎溪校区 1:2500</strong>
-          <span class="showcase-brand__sub font-data">{{ styleMeta.en }} · 32 LANDMARKS</span>
+          <strong class="showcase-brand__title">重庆大学虎溪校区</strong>
+          <span class="showcase-brand__sub">1:2500 · {{ styleMeta.label }}</span>
         </div>
       </div>
 
@@ -178,7 +178,7 @@ onBeforeUnmount(() => {
             :class="['mode-switch__btn', { 'is-active': sandboxMode }]"
             @click="sandboxMode = true"
           >
-            素模点亮沙盘
+            素模点亮
           </button>
         </div>
 
@@ -195,13 +195,13 @@ onBeforeUnmount(() => {
           :href="GITHUB_URL"
           target="_blank"
           rel="noopener noreferrer"
-          class="topbar-pill topbar-pill--primary"
-          aria-label="在 GitHub 查看开源仓库（新窗口打开）"
+          class="topbar-pill"
+          aria-label="在 GitHub 查看源码（新窗口打开）"
         >
           <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
             <path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
           </svg>
-          <span>GitHub · CC BY-NC-SA</span>
+          <span>GitHub</span>
         </a>
       </div>
     </header>
@@ -212,6 +212,7 @@ onBeforeUnmount(() => {
           ref="sceneRef"
           switchable-footprint
           tabletop
+          hide-mood-toggle
           :campus-style="campusStyle"
           :footprint-mode="sandboxMode"
           :footprint="sandboxMode ? footprintState : null"
@@ -233,7 +234,7 @@ onBeforeUnmount(() => {
       <div
         :class="['huxi-style-dock', { 'has-folio': isDesktop && folioOpen }]"
         role="group"
-        aria-label="风格工坊"
+        aria-label="视觉风格"
       >
         <span class="huxi-style-dock__tag font-data">风格</span>
         <button
@@ -265,18 +266,17 @@ onBeforeUnmount(() => {
         @click="folioOpen = true"
       >
         <span class="folio-reopen-btn__dot" aria-hidden="true" />
-        展开 32 处地标与 2D 图纸
+        地标与平面图
       </button>
 
       <aside
         v-if="folioOpen"
         class="showcase-folio"
-        aria-label="虎溪全校 32 处建筑坐标导览"
+        aria-label="虎溪校区地标导览"
       >
         <div class="folio-head">
           <div>
-            <p class="folio-eyebrow font-data">HUXI · 1:2500 ARCHITECTURAL ATLAS</p>
-            <h1 class="folio-title">虎溪全校建筑图鉴</h1>
+            <h1 class="folio-title">虎溪地标导览</h1>
           </div>
           <button
             type="button"
@@ -284,7 +284,7 @@ onBeforeUnmount(() => {
             aria-label="收起导览面板"
             @click="folioOpen = false"
           >
-            收起 ✕
+            收起
           </button>
         </div>
 
@@ -296,7 +296,7 @@ onBeforeUnmount(() => {
             :class="['folio-tab', { 'is-active': panelTab === 'atlas' }]"
             @click="panelTab = 'atlas'"
           >
-            32 处地标索引
+            地标列表
           </button>
           <button
             type="button"
@@ -305,18 +305,18 @@ onBeforeUnmount(() => {
             :class="['folio-tab', { 'is-active': panelTab === 'plan' }]"
             @click="panelTab = 'plan'"
           >
-            1:2500 平面图联动
+            平面图
           </button>
         </div>
 
         <div v-if="sandboxMode" class="sandbox-bar">
           <div class="sandbox-bar__meta">
             <span class="font-data">已点亮 {{ attendedLandmarks.length }} / {{ HUXI_MAPPED_VENUES.length }}</span>
-            <span class="sandbox-bar__hint">点击右侧圆点切换彩模 / 青瓷 / 素模</span>
+            <span class="sandbox-bar__hint">点击右侧按钮切换 彩 / 青 / 素</span>
           </div>
           <div class="sandbox-bar__actions">
-            <button type="button" @click="lightAllSandbox">全校点亮</button>
-            <button type="button" @click="resetSandbox">全白素模</button>
+            <button type="button" @click="lightAllSandbox">全部点亮</button>
+            <button type="button" @click="resetSandbox">全部重置</button>
           </div>
         </div>
 
@@ -324,7 +324,7 @@ onBeforeUnmount(() => {
           <div class="lore-card__head">
             <span class="lore-card__group font-data">{{ selectedMeta.group }}</span>
             <button type="button" class="lore-card__reset" @click="resetOverview">
-              全景复位 ↺
+              返回全景
             </button>
           </div>
           <h2 class="lore-card__title">{{ selectedMeta.name }}</h2>
@@ -335,12 +335,12 @@ onBeforeUnmount(() => {
               class="lore-card__toggle"
               @click="cycleSandboxStatus(selectedMeta.landmark)"
             >
-              状态：{{
+              显色：{{
                 sandboxStatus(selectedMeta.landmark) === 'attended'
-                  ? '已点亮彩模（点此切青瓷）'
+                  ? '彩模'
                   : sandboxStatus(selectedMeta.landmark) === 'registered'
-                    ? '待前往青瓷（点此还原素模）'
-                    : '素胚白模（点此点亮彩模）'
+                    ? '青瓷'
+                    : '素模'
               }}
             </button>
           </div>
@@ -406,7 +406,7 @@ onBeforeUnmount(() => {
         </div>
 
         <p class="folio-foot font-data">
-          拖拽旋转 · 滚轮缩放 · 100% 程序化 Three.js 建筑几何
+          左键拖拽旋转 · 右键平移 · 滚轮缩放
         </p>
       </aside>
     </main>
@@ -484,8 +484,8 @@ onBeforeUnmount(() => {
 }
 
 .showcase-brand__sub {
-  font-size: 10.5px;
-  letter-spacing: 0.08em;
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
   color: var(--color-on-surface-variant);
   white-space: nowrap;
   overflow: hidden;
@@ -546,29 +546,6 @@ onBeforeUnmount(() => {
   width: 14px;
   height: 14px;
   flex-shrink: 0;
-}
-
-.topbar-pill--primary {
-  background: #191715;
-  border-color: #191715;
-  color: #fcf9f2;
-}
-
-.topbar-pill--primary:hover {
-  background: #a63426;
-  border-color: #a63426;
-  color: #ffffff;
-}
-
-.is-twilight .topbar-pill--primary {
-  background: #f0c36d;
-  border-color: #f0c36d;
-  color: #11161a;
-}
-
-.is-twilight .topbar-pill--primary:hover {
-  background: #f6d58f;
-  color: #11161a;
 }
 
 .showcase-stage {
@@ -670,15 +647,8 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
-.folio-eyebrow {
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  color: var(--color-primary);
-  font-weight: 600;
-}
-
 .folio-title {
-  margin-top: 2px;
+  margin-top: 0;
   font-size: 19px;
   font-weight: 700;
   line-height: 1.2;

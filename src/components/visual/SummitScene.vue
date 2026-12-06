@@ -7,6 +7,7 @@ import {
 } from '@/utils/campus-mood'
 import type { CampusStyleId } from '@/utils/campus-style'
 import HuxiCampusArt from './HuxiCampusArt.vue'
+import HuxiSceneLoader from './HuxiSceneLoader.vue'
 import type { CampusFootprintState, CampusView } from './huxi-campus'
 import type { createSummitScene } from './summit-scene'
 import { campusGuide } from './huxi-guide'
@@ -33,6 +34,7 @@ const props = withDefaults(
     footprint?: CampusFootprintState | null
     hideViewSwitch?: boolean
     hideCoordinate?: boolean
+    hideMoodToggle?: boolean
     tabletop?: boolean
     campusStyle?: CampusStyleId
   }>(),
@@ -49,6 +51,7 @@ const props = withDefaults(
     footprint: null,
     hideViewSwitch: false,
     hideCoordinate: false,
+    hideMoodToggle: false,
     tabletop: false,
     campusStyle: 'maquette',
   },
@@ -61,10 +64,15 @@ const emit = defineEmits<{
 
 const host = ref<HTMLDivElement>()
 const ready = ref(false)
+const revealed = ref(false)
 const unavailable = ref(false)
 const reduced = ref(false)
 const paused = ref(false)
 const retiring = ref(false)
+const styleLoading = ref(false)
+const isAudit =
+  typeof location !== 'undefined' &&
+  new URLSearchParams(location.search).has('audit')
 const selectedView = ref<string>(props.focusTarget || 'overview')
 
 const views: { id: CampusView; label: string; name?: string }[] = [
@@ -109,9 +117,9 @@ const fallbackCaption = computed(() => {
     selectedView.value !== 'plan'
   ) {
     const meta = getVenueMeta(selectedView.value)
-    if (meta) return `${meta.name} · 虎溪坐标`
+    if (meta) return meta.name
   }
-  return '虎溪校园 · 风格化微缩景观'
+  return '重庆大学 · 虎溪校区'
 })
 
 function selectView(id: CampusView) {
@@ -135,6 +143,8 @@ let started = false
 let visible = true
 let pagePreparing = false
 let initializeTimer: ReturnType<typeof setTimeout> | undefined
+let initFrame: number | undefined
+let revealFrame: number | undefined
 
 function markerBindings(): CampusMarkerBinding[] {
   return Array.from(
@@ -204,7 +214,11 @@ watch(
   () => props.campusStyle,
   (nextStyle) => {
     const id = nextStyle || 'maquette'
-    scene?.setStyle(id, id === 'lego' && !reduced.value && !paused.value)
+    const immediate = scene?.setStyle(
+      id,
+      id === 'lego' && !reduced.value && !paused.value,
+    )
+    if (scene) styleLoading.value = immediate === false
   },
 )
 
@@ -214,6 +228,15 @@ function playBuildUp() {
 
 defineExpose({ playBuildUp })
 
+function isPortalBusy() {
+  return (
+    props.defer ||
+    !!document.documentElement.dataset.routeTransition ||
+    retiring.value ||
+    !!host.value?.closest('#route-portal-content, [inert]')
+  )
+}
+
 function queueInitialize() {
   if (
     disposed ||
@@ -221,23 +244,31 @@ function queueInitialize() {
     props.defer ||
     !visible ||
     document.hidden ||
-    initializeTimer
+    initializeTimer ||
+    initFrame
   )
     return
-  initializeTimer = setTimeout(() => {
-    initializeTimer = undefined
+  if (isPortalBusy()) {
+    initializeTimer = setTimeout(() => {
+      initializeTimer = undefined
+      if (disposed || props.defer || !visible || document.hidden) return
+      if (isPortalBusy()) {
+        queueInitialize()
+        return
+      }
+      void initialize()
+    }, 220)
+    return
+  }
+  initFrame = requestAnimationFrame(() => {
+    initFrame = undefined
     if (disposed || props.defer || !visible || document.hidden) return
-    if (
-      props.defer ||
-      document.documentElement.dataset.routeTransition ||
-      retiring.value ||
-      host.value?.closest('#route-portal-content, [inert]')
-    ) {
+    if (isPortalBusy()) {
       queueInitialize()
       return
     }
     void initialize()
-  }, 220)
+  })
 }
 
 function syncMotion() {
@@ -274,14 +305,7 @@ watch(() => props.defer, syncMotion)
 
 async function initialize() {
   if (started || disposed) return
-  // Keep shader compilation out of the expanding page's animation frames.
-  // Its SVG counterpart stays visible; the same scene initializes after landing.
-  if (
-    props.defer ||
-    document.documentElement.dataset.routeTransition ||
-    retiring.value ||
-    host.value?.closest('#route-portal-content, [inert]')
-  ) {
+  if (isPortalBusy()) {
     queueInitialize()
     return
   }
@@ -290,12 +314,7 @@ async function initialize() {
     // The WebGL engine is fetched only when this scene enters the viewport.
     const { createSummitScene } = await import('./summit-scene')
     if (disposed || !host.value) return
-    if (
-      props.defer ||
-      document.documentElement.dataset.routeTransition ||
-      retiring.value ||
-      host.value.closest('#route-portal-content, [inert]')
-    ) {
+    if (isPortalBusy()) {
       started = false
       queueInitialize()
       return
@@ -305,6 +324,8 @@ async function initialize() {
       () => {
         scene = undefined
         ready.value = false
+        revealed.value = false
+        styleLoading.value = false
         unavailable.value = true
       },
       {
@@ -315,13 +336,26 @@ async function initialize() {
         initialStyle: props.campusStyle || 'maquette',
         initialOffsetX: props.cameraOffsetX ?? 0,
         initialFootprint: props.footprintMode ? (props.footprint ?? null) : undefined,
+        onStyleReady: () => {
+          styleLoading.value = false
+        },
       },
     )
-    if (new URLSearchParams(location.search).has('audit')) {
+    if (isAudit) {
       ;(window as any).__huxi = scene
     }
+    const st = scene.styleState()
+    styleLoading.value = st.requested !== st.ready
     ready.value = true
     syncMotion()
+    if (isAudit || reduced.value) {
+      revealed.value = true
+    } else {
+      revealFrame = requestAnimationFrame(() => {
+        revealFrame = undefined
+        if (!disposed) revealed.value = true
+      })
+    }
   } catch {
     unavailable.value = true
   }
@@ -377,6 +411,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true
   clearTimeout(initializeTimer)
+  if (initFrame !== undefined) cancelAnimationFrame(initFrame)
+  if (revealFrame !== undefined) cancelAnimationFrame(revealFrame)
   observer?.disconnect()
   markerResize?.disconnect()
   media?.removeEventListener('change', preferenceChange)
@@ -396,16 +432,32 @@ onBeforeUnmount(() => {
         'summit-scene--tabletop': tabletop,
         'is-footprint': footprintMode,
         'is-ready': ready && !retiring,
+        'is-revealed': revealed && ready && !retiring,
+        'is-instant': isAudit || reduced,
       },
     ]"
     role="group"
-    aria-label="虎溪校园微缩景观"
+    aria-label="重庆大学虎溪校区三维视图"
     :data-campus-view="selectedView"
     :data-campus-mood="campusMood"
     :data-campus-style="campusStyle"
   >
     <div class="scene-halo" aria-hidden="true" />
-    <HuxiCampusArt v-show="!ready || retiring" class="scene-fallback" />
+    <HuxiCampusArt v-if="unavailable || retiring" class="scene-fallback" />
+    <Transition name="huxi-loader-dissolve">
+      <HuxiSceneLoader
+        v-if="!revealed && !unavailable && !retiring"
+        :mood="campusMood"
+        :camera-offset-x="cameraOffsetX"
+      />
+    </Transition>
+    <Transition name="huxi-bar-fade">
+      <div
+        v-if="styleLoading && ready && !retiring"
+        class="scene-style-progress"
+        aria-hidden="true"
+      />
+    </Transition>
     <div
       ref="host"
       class="scene-canvas"
@@ -467,7 +519,7 @@ onBeforeUnmount(() => {
       <span>虎溪</span
       ><span v-if="ready && !retiring && !unavailable" class="campus-compass"
         ><b>↑</b> N</span
-      ><span>HUXI / MINIATURE</span>
+      >
     </div>
     <div
       v-if="!hideViewSwitch && ready && !retiring && !unavailable"
@@ -485,7 +537,7 @@ onBeforeUnmount(() => {
         {{ view.label }}
       </button>
     </div>
-    <div class="scene-caption">
+    <div v-if="ready || unavailable" class="scene-caption">
       <a
         v-if="activeGuide && ready && !retiring"
         :href="activeGuide.source"
@@ -498,7 +550,7 @@ onBeforeUnmount(() => {
       <span v-else>{{ fallbackCaption }}</span>
       <div class="scene-caption-actions">
         <button
-          v-if="ready && !retiring && !unavailable"
+          v-if="!hideMoodToggle && ready && !retiring && !unavailable"
           type="button"
           class="scene-mood-toggle"
           :aria-pressed="campusMood === 'twilight'"
@@ -526,7 +578,7 @@ onBeforeUnmount(() => {
             />
             <circle cx="11.8" cy="4.2" r="1.15" fill="#f0c36d" />
           </svg>
-          {{ campusMood === 'twilight' ? '晴日模式' : '山城暮色' }}
+          {{ campusMood === 'twilight' ? '晴日' : '山城暮色' }}
         </button>
         <button
           v-if="ready && !reduced && !unavailable"
@@ -542,7 +594,7 @@ onBeforeUnmount(() => {
           {{ paused ? '继续动效' : '暂停动效' }}
         </button>
         <span v-else class="scene-static">{{
-          ready ? '静态模式' : '校园插画视图'
+          ready ? '静态显示' : '加载中…'
         }}</span>
       </div>
     </div>
@@ -550,6 +602,73 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.huxi-loader-dissolve-leave-active {
+  transition:
+    opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.huxi-loader-dissolve-leave-to {
+  opacity: 0;
+  transform: scale(1.035);
+}
+
+.is-instant .huxi-loader-dissolve-leave-active {
+  transition: none;
+}
+
+.scene-style-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 15;
+  overflow: hidden;
+  pointer-events: none;
+  background: rgba(166, 52, 38, 0.14);
+}
+
+.scene-style-progress::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 36%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, #a63426 50%, transparent 100%);
+  animation: scene-style-slide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.campus-scene[data-campus-mood='twilight'] .scene-style-progress {
+  background: rgba(240, 195, 109, 0.16);
+}
+
+.campus-scene[data-campus-mood='twilight'] .scene-style-progress::after {
+  background: linear-gradient(90deg, transparent 0%, #f0c36d 50%, transparent 100%);
+}
+
+@keyframes scene-style-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(310%);
+  }
+}
+
+.huxi-bar-fade-enter-active {
+  transition: opacity 0.25s ease 0.12s;
+}
+
+.huxi-bar-fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.huxi-bar-fade-enter-from,
+.huxi-bar-fade-leave-to {
+  opacity: 0;
+}
+
 .scene-caption-actions {
   display: inline-flex;
   align-items: center;
