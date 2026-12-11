@@ -31,6 +31,8 @@ export interface SummitSceneOptions {
   initialOffsetX?: number
   initialFootprint?: CampusFootprintState | null
   onStyleReady?: (style: CampusStyleId) => void
+  /** A style world failed to load; the previous edition stays on screen. */
+  onStyleError?: (style: CampusStyleId) => void
 }
 
 // Resolve sRGB endpoints to linear colours once. A mood tick only mutates
@@ -192,6 +194,11 @@ export function createSummitScene(
       onStyleReady: style => {
         if (disposed || lost) return
         activateStyle(style)
+      },
+      onStyleError: style => {
+        if (disposed || lost) return
+        replayOnReady = false
+        options?.onStyleError?.(style)
       },
     })
   } catch (error) {

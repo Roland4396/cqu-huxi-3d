@@ -60,6 +60,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   'select-venue': [id: string]
   'select-landmark': [landmark: string]
+  /** `failed` could not be loaded; `showing` is the edition still on screen. */
+  'style-error': [failed: CampusStyleId, showing: CampusStyleId]
 }>()
 
 const host = ref<HTMLDivElement>()
@@ -214,9 +216,12 @@ watch(
   () => props.campusStyle,
   (nextStyle) => {
     const id = nextStyle || 'maquette'
+    // Returning to the edition already on screen (a cancelled or failed
+    // switch) must not replay the LEGO build-up.
+    const showing = scene?.styleState().ready
     const immediate = scene?.setStyle(
       id,
-      id === 'lego' && !reduced.value && !paused.value,
+      id === 'lego' && showing !== 'lego' && !reduced.value && !paused.value,
     )
     if (scene) styleLoading.value = immediate === false
   },
@@ -338,6 +343,10 @@ async function initialize() {
         initialFootprint: props.footprintMode ? (props.footprint ?? null) : undefined,
         onStyleReady: () => {
           styleLoading.value = false
+        },
+        onStyleError: (failed) => {
+          styleLoading.value = false
+          emit('style-error', failed, scene?.styleState().ready ?? 'maquette')
         },
       },
     )

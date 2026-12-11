@@ -23,6 +23,7 @@ export function buildHuxiStyleProps(
   displayLeaves: THREE.Object3D | undefined,
   withNaturalSurfaces: (build: () => HuxiWorldHandle) => HuxiWorldHandle,
   onWorldReady?: (style: CampusStyleId) => void,
+  onWorldError?: (style: CampusStyleId) => void,
 ) {
   const root = new THREE.Group()
   root.name = 'huxi-style-props'
@@ -115,6 +116,8 @@ export function buildHuxiStyleProps(
         if (!disposed && token === styleToken) {
           loadError = String(error)
           console.error('Could not activate campus edition:', style, error)
+          // The previous edition is still on screen; let the shell step back to it.
+          onWorldError?.(style)
         }
       })
     return false
