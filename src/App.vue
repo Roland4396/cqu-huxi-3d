@@ -16,6 +16,7 @@ import {
   getVenueMeta,
   type HuxiVenueMeta,
 } from '@/components/visual/huxi-venues'
+import { searchVenues } from '@/utils/venue-search'
 
 const GITHUB_URL = 'https://github.com/Roland4396/cqu-huxi-3d'
 const DEFAULT_ATTENDED = [
@@ -49,11 +50,22 @@ const groups = computed(() => [
   ...new Set(HUXI_MAPPED_VENUES.map((v) => v.group)),
 ])
 
-const filteredVenues = computed(() =>
-  activeGroup.value === '全部'
+// A search covers every group. The group chips are hidden meanwhile, so on
+// phones the results sit right under the field.
+const venueQuery = ref('')
+const isSearching = computed(() => venueQuery.value.trim() !== '')
+
+const filteredVenues = computed(() => {
+  if (isSearching.value) return searchVenues(venueQuery.value)
+  return activeGroup.value === '全部'
     ? HUXI_MAPPED_VENUES
-    : HUXI_MAPPED_VENUES.filter((v) => v.group === activeGroup.value),
-)
+    : HUXI_MAPPED_VENUES.filter((v) => v.group === activeGroup.value)
+})
+
+function focusFirstMatch() {
+  const first = filteredVenues.value[0]
+  if (isSearching.value && first) focusVenue(first.id)
+}
 
 const selectedMeta = computed<HuxiVenueMeta | null>(() =>
   selectedVenueId.value ? getVenueMeta(selectedVenueId.value) : null,
@@ -347,7 +359,23 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="panelTab === 'atlas'" class="folio-body">
-          <div class="group-chips" role="group" aria-label="按校园片区分组筛选">
+          <input
+            v-model="venueQuery"
+            type="search"
+            class="venue-search"
+            placeholder="搜索地标，如 一教、食堂、东门"
+            aria-label="搜索地标"
+            aria-controls="huxi-venue-list"
+            enterkeyhint="search"
+            @keydown.enter.prevent="focusFirstMatch"
+          />
+
+          <div
+            v-if="!isSearching"
+            class="group-chips"
+            role="group"
+            aria-label="按校园片区分组筛选"
+          >
             <button
               v-for="group in groups"
               :key="group"
@@ -360,7 +388,10 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
-          <div class="venue-list">
+          <div id="huxi-venue-list" class="venue-list">
+            <p v-if="!filteredVenues.length" class="venue-empty">
+              没有找到「{{ venueQuery.trim() }}」
+            </p>
             <div
               v-for="venue in filteredVenues"
               :key="venue.id"
@@ -819,6 +850,35 @@ onBeforeUnmount(() => {
   color: var(--color-on-primary);
 }
 
+.venue-search {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--color-outline-variant);
+  background: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.venue-search::placeholder {
+  color: var(--color-on-surface-variant);
+  opacity: 0.8;
+}
+
+.venue-search:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 22%, transparent);
+}
+
+.venue-empty {
+  padding: 10px 4px;
+  font-size: 12px;
+  color: var(--color-on-surface-variant);
+}
+
 .venue-list {
   flex: 1;
   min-height: 0;
@@ -924,6 +984,11 @@ onBeforeUnmount(() => {
 
   .showcase-brand__sub {
     display: none;
+  }
+
+  /* 16px keeps iOS Safari from zooming the page when the field gets focus. */
+  .venue-search {
+    font-size: 16px;
   }
 
   .showcase-actions {
