@@ -2169,6 +2169,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     },
     setMood,
     setStyle,
+    prefetchStyle: styleProps.prefetch,
     styleState: styleProps.state,
     cancelLoads: styleProps.cancelLoads,
     setBuild,
