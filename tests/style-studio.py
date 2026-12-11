@@ -96,6 +96,9 @@ def main():
             # A fresh storage/cache partition, with only one live page/context at a time.
             ctx = browser.new_context(viewport={'width':width,'height':height}, reduced_motion='reduce')
             ctx.add_init_script(PROBE)
+            # Without a saved choice the exhibit follows Beijing time; check_mood
+            # expects every fresh page to open in daylight.
+            ctx.add_init_script("localStorage.setItem('cqu-campus-mood','day')")
             if embedded:
                 ctx.add_init_script("""localStorage.setItem('huxi-campus-style-v1','snow');
                   window.styleMutations=[];
