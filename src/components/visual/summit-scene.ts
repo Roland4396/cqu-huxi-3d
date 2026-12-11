@@ -16,6 +16,7 @@ import {
   positionCampusMarker,
   type CampusMarkerBinding,
 } from './campus-activity-markers'
+import { createAdaptiveResolution } from './huxi-adaptive-resolution'
 import { createHuxiFocusOutline } from './huxi-focus-outline'
 import type { CampusMood } from '@/utils/campus-mood'
 import type { CampusStyleId } from '@/utils/campus-style'
@@ -138,7 +139,9 @@ export function createSummitScene(
   })
   if (!context) throw new Error('WebGL2 unavailable')
   const {renderer, releaseRenderer} = createOwnedRenderer(canvas, context)
-  const targetPixelRatio = () => Math.min(window.devicePixelRatio || 1, 2)
+  const resolution = createAdaptiveResolution(context, () => Math.min(window.devicePixelRatio || 1, 2))
+  resolution.setKey('maquette')
+  const targetPixelRatio = () => resolution.ratio()
   renderer.setClearColor(0x000000, 0)
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.18
@@ -290,6 +293,7 @@ export function createSummitScene(
   const overlayStyle = host.parentElement?.style
   let lastNorth = Infinity, gateX = Infinity, gateY = Infinity
   let bufferDirty = false
+  let timeNextFrame = false
   let lastDpr = 0
   const lastPose = {
     px: NaN, py: NaN, pz: NaN,
@@ -498,6 +502,9 @@ export function createSummitScene(
     }
     const t0 = performance.now()
     if (bufferDirty) renderer.setDrawingBufferSize(lastWidth, lastHeight, lastDpr)
+    // Only frames of the animation loop are timed (see animate()).
+    const timed = timeNextFrame && resolution.begin()
+    timeNextFrame = false
     const parallaxAngle = pointerX * PARALLAX_AMPLITUDE
     const hasParallax = Math.abs(parallaxAngle) > 1e-6
     if (hasParallax) {
@@ -528,12 +535,20 @@ export function createSummitScene(
         )
       }
     } finally {
+      if (timed) resolution.end()
       if (hasParallax) {
         camera.position.copy(savedCamPos)
         camera.lookAt(controls.target)
       }
     }
     lastRenderMs = performance.now() - t0
+  }
+  /** Applies a pixel ratio chosen by the adaptive resolution on the next render. */
+  function applyPixelRatio() {
+    const dpr = targetPixelRatio()
+    if (dpr === lastDpr || !lastWidth) return
+    lastDpr = dpr
+    bufferDirty = true
   }
   function resize(width: number, height: number) {
     const dpr = targetPixelRatio()
@@ -643,6 +658,8 @@ export function createSummitScene(
   function activateStyle(style: CampusStyleId) {
     if (style !== selectedStyle) renderer.shadowMap.needsUpdate = true
     selectedStyle = style
+    // Each edition keeps the pixel ratio its own GPU cost settled on.
+    if (resolution.setKey(style)) applyPixelRatio()
     if (!tween?.isActive()) {
       camera.zoom = THREE.MathUtils.clamp(
         baseZoomFor(activePose, selectedStyle) * userZoomFactor,
@@ -776,6 +793,8 @@ export function createSummitScene(
       if (!changed && !interacting) controlsMoving = false
     }
     campus.update(elapsed)
+    if (resolution.poll()) applyPixelRatio()
+    timeNextFrame = true
     render()
   }
   function focusPoint(target: string, animated = true) {
@@ -1039,6 +1058,7 @@ export function createSummitScene(
     canvas.removeEventListener('webglcontextlost', contextLost)
     canvas.remove()
     function releaseGpu() {
+      resolution.dispose()
       focusOutline.dispose()
       campus.dispose()
       sun.shadow.dispose()
@@ -1099,6 +1119,7 @@ export function createSummitScene(
       programs: renderer.info.programs?.length ?? 0,
       geometries: renderer.info.memory.geometries,
       textures: renderer.info.memory.textures,
+      pixelRatio: lastDpr,
     }),
   }
 }
