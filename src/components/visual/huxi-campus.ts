@@ -144,7 +144,9 @@ export const campusLandmarkViews: Record<string, CampusCameraTarget> = {
   songTrack: { ...landmarks.songTrack, zoom: 2.15, yaw: -0.22, distance: 18 },
   swimPool: { ...landmarks.swimPool, zoom: 2.55, yaw: -0.28, distance: 18 },
   swTrack: { ...landmarks.swTrack, zoom: 2.05, yaw: -0.26, distance: 18 },
-  secondTennis: { ...landmarks.secondTennis, zoom: 2.55, yaw: 0.06, distance: 18 },
+  // Seen along the default bearing, the library tower stands in front of the
+  // twin shells; turn the close-up a little to the south-west to clear it.
+  secondTennis: { ...landmarks.secondTennis, zoom: 2.55, yaw: -0.5, distance: 18 },
   songyuan: { ...landmarks.songyuan, zoom: 1.95, yaw: -0.22, distance: 18 },
   zhuyuan: { ...landmarks.zhuyuan, zoom: 1.95, yaw: -0.14, distance: 18 },
   meiyuan: { ...landmarks.meiyuan, zoom: 2.05, yaw: -0.05, distance: 18 },

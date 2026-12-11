@@ -30,6 +30,7 @@ const props = withDefaults(
     hoveredVenue?: string | null
     cameraOffsetX?: number
     switchableFootprint?: boolean
+    pickLandmarks?: boolean
     footprintMode?: boolean
     footprint?: CampusFootprintState | null
     hideViewSwitch?: boolean
@@ -47,6 +48,7 @@ const props = withDefaults(
     focusTarget: null,
     hoveredVenue: null,
     cameraOffsetX: 0,
+    pickLandmarks: false,
     footprintMode: false,
     footprint: null,
     hideViewSwitch: false,
@@ -70,6 +72,10 @@ const reduced = ref(false)
 const paused = ref(false)
 const retiring = ref(false)
 const styleLoading = ref(false)
+const hoveredLandmark = ref<string | null>(null)
+const hoveredName = computed(() =>
+  hoveredLandmark.value ? getVenueMeta(hoveredLandmark.value)?.name ?? null : null,
+)
 const isAudit =
   typeof location !== 'undefined' &&
   new URLSearchParams(location.search).has('audit')
@@ -126,6 +132,13 @@ function selectView(id: CampusView) {
   selectedView.value = id
   scene?.focusPoint(id, !reduced.value && !paused.value)
   emit('select-landmark', id)
+}
+
+function pickLandmark(landmark: string) {
+  hoveredLandmark.value = null
+  selectedView.value = landmark
+  scene?.focusPoint(landmark, !reduced.value && !paused.value)
+  emit('select-landmark', landmark)
 }
 
 function handleMarkerClick(marker: CampusActivityMarker) {
@@ -330,6 +343,11 @@ async function initialize() {
       },
       {
         switchableFootprint: props.switchableFootprint,
+        pickLandmarks: props.pickLandmarks,
+        onLandmarkPick: pickLandmark,
+        onLandmarkHover: (landmark) => {
+          hoveredLandmark.value = landmark
+        },
         footprintMode: props.footprintMode,
         initialTarget: selectedView.value,
         initialMood: campusMood.value,
@@ -443,6 +461,13 @@ onBeforeUnmount(() => {
     :data-campus-style="campusStyle"
   >
     <div class="scene-halo" aria-hidden="true" />
+    <div
+      v-if="hoveredName && ready && !retiring && !unavailable"
+      class="scene-hover-label"
+      aria-hidden="true"
+    >
+      {{ hoveredName }}
+    </div>
     <HuxiCampusArt v-if="unavailable || retiring" class="scene-fallback" />
     <Transition name="huxi-loader-dissolve">
       <HuxiSceneLoader
@@ -645,6 +670,31 @@ onBeforeUnmount(() => {
 
 .campus-scene[data-campus-mood='twilight'] .scene-style-progress::after {
   background: linear-gradient(90deg, transparent 0%, #f0c36d 50%, transparent 100%);
+}
+
+.scene-hover-label {
+  position: absolute;
+  left: var(--hover-x, 0);
+  top: var(--hover-y, 0);
+  z-index: 3;
+  transform: translate(-50%, calc(-100% - 14px));
+  padding: 4px 9px;
+  border: 1px solid rgba(252, 249, 242, 0.85);
+  border-radius: 5px;
+  background: rgba(22, 35, 40, 0.94);
+  color: #fcf9f2;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 6px 14px -6px rgba(14, 24, 29, 0.5);
+}
+
+.campus-scene[data-campus-mood='twilight'] .scene-hover-label {
+  border-color: rgba(240, 195, 109, 0.75);
+  background: rgba(18, 35, 44, 0.95);
+  color: #f9e5b8;
 }
 
 @keyframes scene-style-slide {
