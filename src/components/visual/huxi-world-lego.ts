@@ -2654,7 +2654,7 @@ export function buildHuxiLegoWorld(ctx: HuxiWorldContext): HuxiWorldHandle {
     // Refined collector's edition sub-caption
     c2d.fillStyle = '#CBD3DF'
     c2d.font = '600 26px "Inter", "Helvetica Neue", Arial, sans-serif'
-    c2d.fillText('ARCHITECTURE COLLECTOR EDITION  ·  重庆大学虎溪校区 · 1929', 512, 162, 890)
+    c2d.fillText('重庆大学虎溪校区 · 1929', 512, 162, 890)
 
     const nameplateTex = new THREE.CanvasTexture(canvas)
     nameplateTex.colorSpace = THREE.SRGBColorSpace

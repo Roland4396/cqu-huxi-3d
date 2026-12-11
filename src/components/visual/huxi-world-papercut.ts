@@ -1096,7 +1096,7 @@ export function buildHuxiPapercutWorld(ctx: HuxiWorldContext): HuxiWorldHandle {
   // 100% clear of the bottom View Switch, left Folio panel, East Gate button, and North Gate close-up!
   const plaque = makeHuxiPlaqueMesh(
     '重庆大学虎溪 · 纸雕夜灯',
-    'OMOSHIRO PAPER-CUT LIGHTBOX · 1929',
+    'CHONGQING UNIVERSITY · HUXI · 1929',
     '#281A11',
     '#D6AA5B',
     '#F8E4B6',

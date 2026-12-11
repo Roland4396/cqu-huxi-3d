@@ -573,7 +573,7 @@ function makeCalloutAtlasTexture(specs: readonly HeroSpec[]): THREE.CanvasTextur
 
     ctx.font = '600 24px "Spline Sans Mono", "JetBrains Mono", ui-monospace, monospace'
     ctx.fillStyle = '#6CEEFF'
-    ctx.fillText(`TARGET LOCK  ·  ${spec.sub}`, 34, 90, bw - 80)
+    ctx.fillText(spec.sub, 34, 90, bw - 80)
 
     ctx.restore()
   })
@@ -607,11 +607,11 @@ function makePedestalPlaqueTexture(): THREE.CanvasTexture {
   ctx.textBaseline = 'middle'
   ctx.font = '700 44px "Spline Sans Mono", "JetBrains Mono", ui-monospace, monospace'
   ctx.fillStyle = '#DFFBFF'
-  ctx.fillText('CQU HUXI  //  HOLO-CAD WAR-ROOM', 512, 62, 940)
+  ctx.fillText('CHONGQING UNIVERSITY · HUXI', 512, 62, 940)
 
   ctx.font = '600 24px "Spline Sans Mono", "JetBrains Mono", ui-monospace, monospace'
   ctx.fillStyle = '#68DDF2'
-  ctx.fillText('CHONGQING UNIVERSITY  ·  29.596°N 106.298°E  ·  EST. 1929', 512, 114, 940)
+  ctx.fillText('29.596°N 106.298°E  ·  EST. 1929', 512, 114, 940)
 
   const tex = new THREE.CanvasTexture(c)
   tex.colorSpace = THREE.SRGBColorSpace

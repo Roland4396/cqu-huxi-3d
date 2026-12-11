@@ -63,6 +63,24 @@ export interface CampusFootprintState {
   registered: string[]
 }
 
+export interface CampusFocusSource {
+  instances: { geometry: THREE.BufferGeometry; matrices: Float32Array; count: number }[]
+  statics: THREE.BufferGeometry[]
+  isGroundPlan: boolean
+}
+
+const GROUND_FOCUS_TAGS = new Set([
+  'track',
+  'courts',
+  'songTrack',
+  'swTrack',
+  'swimPool',
+  'lake',
+  'jinLake',
+  'fountain',
+  'garden',
+])
+
 export interface BuildHuxiCampusOptions {
   switchableFootprint?: boolean
   footprintMode?: boolean
@@ -277,8 +295,13 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   const roofObstacles: THREE.Box3[] = []
   let buildingBounds: THREE.Box3 | undefined
   let currentTag: string | null = null
+  let focusTag: string | null = null
 
   const taggedMeshes = new Map<string, { mesh: THREE.Mesh; originalMaterial: THREE.Material }[]>()
+  const rawFocusInstances = new Map<
+    string,
+    { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4; castShadow: boolean; isFoliage: boolean }[]
+  >()
   const signEntries: { tag: string; material: THREE.MeshBasicMaterial }[] = []
   const naturalVertexColors = new WeakMap<THREE.Mesh, Float32Array>()
 
@@ -351,7 +374,10 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     create: () => void,
   ) {
     const prevTag = currentTag
-    if (footprintMode) currentTag = PLACED_LANDMARK_TAGS[name] ?? '__bg_arch'
+    const prevFocusTag = focusTag
+    const mappedTag = PLACED_LANDMARK_TAGS[name]
+    if (footprintMode) currentTag = mappedTag ?? '__bg_arch'
+    focusTag = mappedTag && mappedTag !== '__bg_arch' ? mappedTag : null
     const group = new THREE.Group()
     group.name = name
     group.scale.set(sx, sy, sx)
@@ -381,6 +407,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     parent = campusGroup
     placement = new THREE.Matrix4()
     currentTag = prevTag
+    focusTag = prevFocusTag
   }
   const textures: THREE.Texture[] = []
   const ownedGeometries = new Set<THREE.BufferGeometry>()
@@ -553,6 +580,18 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     }
     const worldMatrix = matrix.clone().premultiply(placement)
     batch.matrices.push(worldMatrix)
+    if (!footprintMode && focusTag) {
+      let list = rawFocusInstances.get(focusTag)
+      if (!list) {
+        list = []
+        rawFocusInstances.set(focusTag, list)
+      }
+      const isFoliage =
+        finish === materials.leaves ||
+        finish === materials.flower ||
+        (geometry === cylinder && finish === materials.wood)
+      list.push({ geometry, matrix: worldMatrix, castShadow, isFoliage })
+    }
     if (buildingBounds) {
       if (!geometry.boundingBox) geometry.computeBoundingBox()
       const bounds = geometry.boundingBox!.clone().applyMatrix4(worldMatrix)
@@ -607,7 +646,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     )
     result.position.y = y
     result.receiveShadow = true
-    result.userData.campusTag = bg ? null : currentTag
+    result.userData.campusTag = bg ? null : (currentTag ?? focusTag)
     parent.add(result)
     return result
   }
@@ -709,6 +748,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   const lakeOutline = asWorld(lakePixels)
   const lakeShape = smoothShape(lakeOutline)
   if (footprintMode) currentTag = 'lake'
+  focusTag = 'lake'
   const bank = slab(lakeShape, 0.031, 0.05, materials.bank)
   bank.scale.set(1.06, 1, 1.09)
   const waterTime = { value: 0 }
@@ -851,9 +891,10 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   water.rotation.x = -Math.PI / 2
   ribbon(lakeOutline, 0.055, 0.095, materials.white, true)
   currentTag = null
+  focusTag = null
 
   // Road skeleton traced in the SAME reference coordinates as the landmarks.
-  for (const line of roadPixels) ribbon(asWorld(line), 0.18, 0.036, materials.road)
+  for (const [i, line] of roadPixels.entries()) ribbon(asWorld(line), 0.18, 0.036 + i * 0.0004, materials.road)
   // The east entrance opens westward onto the existing campus axis. It is not
   // the four-pillar replica monument farther inside the campus.
   ribbon(
@@ -868,13 +909,17 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   )
   ribbon(asWorld(fitnessTrailPixels), 0.065, 0.048, materials.trail)
   for (const [i, park] of parkPixels.entries()) {
-    if (footprintMode && i < 2) currentTag = 'garden'
+    if (i < 2) {
+      if (footprintMode) currentTag = 'garden'
+      focusTag = 'garden'
+    }
     slab(smoothShape(asWorld(park)), 0.024, 0.008, i ? materials.meadow : materials.lawn)
     currentTag = null
+    focusTag = null
   }
   for (const [i, path] of gardenPathPixels.entries()) {
     if (footprintMode && i < 4) currentTag = 'garden'
-    ribbon(asWorld(path), 0.068, 0.045, materials.path)
+    ribbon(asWorld(path), 0.068, 0.042 + (i % 3) * 0.0008, materials.path)
     currentTag = null
   }
   for (const line of [
@@ -902,7 +947,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       [1430, 615],
     ],
   ])
-    ribbon(asWorld(line), 0.12, 0.045, materials.path)
+    ribbon(asWorld(line), 0.12, 0.046, materials.path)
 
   for (const { positions, indices, material, tag } of groundRibbons.values()) {
     currentTag = tag
@@ -913,6 +958,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
 
   // Circular fountain plaza west of Yun Lake; not a second anonymous building.
   if (footprintMode) currentTag = 'fountain'
+  focusTag = 'fountain'
   for (const [radius, height, color] of [
     [0.47, 0.07, materials.bank],
     [0.38, 0.09, materials.roof],
@@ -925,6 +971,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     m.position.z = landmarks.fountain.z
   }
   currentTag = null
+  focusTag = null
   footprints.push({
     name: 'fountain-plaza',
     minX: landmarks.fountain.x - 0.5,
@@ -1118,10 +1165,12 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
   // Jin Lake sits west / slightly south of Yun Lake, separated by the curving main road.
   const jin = smoothShape(asWorld(jinLakePixels))
   if (footprintMode) currentTag = 'jinLake'
+  focusTag = 'jinLake'
   slab(jin, 0.045, 0.025, materials.bank)
   const jinWater = mesh(new THREE.ShapeGeometry(jin), jinWaterMaterial, 0.08)
   jinWater.rotation.x = -Math.PI / 2
   currentTag = null
+  focusTag = null
   buildAmenities({ materials, box, groundBox, receiveInstance, mesh, placed })
   // Small furnishings stay on the park and lake promenades, not in neighbouring buildings.
   for (const p of [
@@ -2010,6 +2059,93 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     if (obj instanceof THREE.Mesh && obj.castShadow) obj.customDepthMaterial = sharedShadowDepth
   })
   const swans = campusGroup.getObjectByName('lake-life')!
+  function getFocusMeshes(tag: string): CampusFocusSource | null {
+    const tagged = taggedMeshes.get(tag) ?? []
+    const rawInst = rawFocusInstances.get(tag) ?? []
+    if (!tagged.length && !rawInst.length) return null
+
+    const isGroundPlan = GROUND_FOCUS_TAGS.has(tag)
+    const foliageSet = new Set<THREE.Object3D>(foliageMeshes)
+
+    const baseTagged = tagged.filter((entry) => {
+      if (tag === 'garden') {
+        return entry.originalMaterial === materials.lawn || entry.originalMaterial === materials.meadow
+      }
+      if (tag === 'lake' || tag === 'jinLake') {
+        return entry.mesh.parent !== swans
+      }
+      return !foliageSet.has(entry.mesh)
+    })
+    const baseRaw = rawInst.filter((item) => !item.isFoliage)
+
+    const hasShadowCasters =
+      baseTagged.some((entry) => entry.mesh.castShadow) ||
+      baseRaw.some((item) => item.castShadow)
+
+    const selectedTagged =
+      isGroundPlan || !hasShadowCasters
+        ? baseTagged
+        : baseTagged.filter((entry) => entry.mesh.castShadow)
+    const selectedRaw =
+      isGroundPlan || !hasShadowCasters
+        ? baseRaw
+        : baseRaw.filter((item) => item.castShadow)
+
+    const groupedInst = new Map<THREE.BufferGeometry, { arrays: Float32Array[]; total: number }>()
+    const statics: THREE.BufferGeometry[] = []
+
+    for (const entry of selectedTagged) {
+      if (entry.mesh instanceof THREE.InstancedMesh) {
+        let bucket = groupedInst.get(entry.mesh.geometry)
+        if (!bucket) {
+          bucket = { arrays: [], total: 0 }
+          groupedInst.set(entry.mesh.geometry, bucket)
+        }
+        const slice = entry.mesh.instanceMatrix.array.subarray(0, entry.mesh.count * 16) as Float32Array
+        bucket.arrays.push(slice)
+        bucket.total += entry.mesh.count
+      } else {
+        statics.push(entry.mesh.geometry)
+      }
+    }
+
+    if (selectedRaw.length) {
+      const byGeo = new Map<THREE.BufferGeometry, THREE.Matrix4[]>()
+      for (const item of selectedRaw) {
+        let list = byGeo.get(item.geometry)
+        if (!list) {
+          list = []
+          byGeo.set(item.geometry, list)
+        }
+        list.push(item.matrix)
+      }
+      for (const [geometry, list] of byGeo) {
+        const arr = new Float32Array(list.length * 16)
+        for (let i = 0; i < list.length; i++) list[i].toArray(arr, i * 16)
+        let bucket = groupedInst.get(geometry)
+        if (!bucket) {
+          bucket = { arrays: [], total: 0 }
+          groupedInst.set(geometry, bucket)
+        }
+        bucket.arrays.push(arr)
+        bucket.total += list.length
+      }
+    }
+
+    const instances: CampusFocusSource['instances'] = []
+    for (const [geometry, bucket] of groupedInst) {
+      const matrices = new Float32Array(bucket.total * 16)
+      let offset = 0
+      for (const arr of bucket.arrays) {
+        matrices.set(arr, offset)
+        offset += arr.length
+      }
+      instances.push({ geometry, matrices, count: bucket.total })
+    }
+
+    if (!instances.length && !statics.length) return null
+    return { instances, statics, isGroundPlan }
+  }
   setMood(0)
   if (footprintMode) setFootprint(options?.initialFootprint ?? null)
   return {
@@ -2038,6 +2174,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
     setBuild,
     setFootprint,
     setFootprintMode,
+    getFocusMeshes,
     update(time: number) {
       waterTime.value = time
       lamplight.time.value = time
@@ -2060,6 +2197,8 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       ownedGeometries.forEach((g) => g.dispose())
       ownedMaterials.forEach((m) => m.dispose())
       textures.forEach((t) => t.dispose())
+      rawFocusInstances.clear()
+      taggedMeshes.clear()
       root.clear()
     },
   }

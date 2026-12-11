@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { gsap } from 'gsap'
 import {
   buildHuxiCampus,
@@ -15,6 +16,7 @@ import {
   positionCampusMarker,
   type CampusMarkerBinding,
 } from './campus-activity-markers'
+import { createHuxiFocusOutline } from './huxi-focus-outline'
 import type { CampusMood } from '@/utils/campus-mood'
 import type { CampusStyleId } from '@/utils/campus-style'
 
@@ -28,6 +30,7 @@ export interface SummitSceneOptions {
   initialStyle?: CampusStyleId
   initialOffsetX?: number
   initialFootprint?: CampusFootprintState | null
+  onStyleReady?: (style: CampusStyleId) => void
 }
 
 // Resolve sRGB endpoints to linear colours once. A mood tick only mutates
@@ -86,6 +89,12 @@ function resolveCameraTarget(target: string): CampusCameraTarget {
   return campusViews.overview
 }
 
+function resolveFocusLandmark(target: string | null | undefined): string | null {
+  if (!target || target === 'overview' || target === 'plan') return null
+  const resolved = VENUE_TO_LANDMARK[target] ?? target
+  return Object.prototype.hasOwnProperty.call(campusLandmarkViews, resolved) ? resolved : null
+}
+
 /** Three r186's state manager owns four placeholder textures and three scratch
  * framebuffers with no public disposal hook. Capture constructor allocations
  * on this private context only. Restore native methods before the first draw. */
@@ -140,7 +149,42 @@ export function createSummitScene(
   renderer.shadowMap.needsUpdate = true
   host.appendChild(canvas)
   const scene = new THREE.Scene()
-  const camera = new THREE.OrthographicCamera(-8, 8, 6, -6, 0.1, 90)
+  const camera = new THREE.OrthographicCamera(-8, 8, 6, -6, 0.1, 120)
+  const TARGET_Y = 0.2
+  const CAMERA_Y = 14
+  const BASE_YAW = 0.59
+  const MIN_POLAR_ANGLE = 0.0005
+  const MAX_POLAR_ANGLE = Math.PI * 0.44
+  const MIN_ZOOM = 0.45
+  const MAX_ZOOM = 26
+  const TARGET_BOUNDS = { minX: -8.5, maxX: 6.0, minZ: -5.0, maxZ: 8.0 }
+  const PARALLAX_AMPLITUDE = 0.075
+
+  const controls = new OrbitControls(camera, canvas)
+  controls.enableDamping = false
+  controls.dampingFactor = 0.08
+  controls.enableRotate = true
+  controls.enableZoom = true
+  controls.enablePan = true
+  controls.screenSpacePanning = false
+  controls.rotateSpeed = 0.9
+  controls.zoomSpeed = 1.0
+  controls.panSpeed = 0.9
+  controls.minPolarAngle = MIN_POLAR_ANGLE
+  controls.maxPolarAngle = MAX_POLAR_ANGLE
+  controls.minAzimuthAngle = -Infinity
+  controls.maxAzimuthAngle = Infinity
+  controls.minZoom = MIN_ZOOM
+  controls.maxZoom = MAX_ZOOM
+  controls.mouseButtons = {
+    LEFT: THREE.MOUSE.ROTATE,
+    MIDDLE: THREE.MOUSE.DOLLY,
+    RIGHT: THREE.MOUSE.PAN,
+  }
+  controls.touches = {
+    ONE: THREE.TOUCH.ROTATE,
+    TWO: THREE.TOUCH.DOLLY_PAN,
+  }
   let campus: ReturnType<typeof buildHuxiCampus>
   try {
     campus = buildHuxiCampus({
@@ -198,14 +242,19 @@ export function createSummitScene(
     previous = 0,
     elapsed = 0,
     lastRenderMs = 0
-  let targetPointerX = 0,
-    pointerX = 0,
-    dragging = false,
-    startX = 0,
-    dragStart = 0,
-    dragOffset = 0
+  let interacting = false,
+    controlsMoving = false,
+    syncingControls = false,
+    userZoomFactor = 1,
+    targetPointerX = 0,
+    pointerX = 0
   let selectedTarget = options?.initialTarget || 'overview'
   let tween: gsap.core.Tween | undefined
+  const focusOutline = createHuxiFocusOutline(campus.getFocusMeshes)
+  let activeOutlineTarget = resolveFocusLandmark(selectedTarget)
+  let outlineTween: gsap.core.Tween | undefined
+  const outlineState = { opacity: activeOutlineTarget ? 1 : 0 }
+  if (activeOutlineTarget) focusOutline.setTarget(activeOutlineTarget)
   let selectedMood: CampusMood = options?.initialMood || 'day'
   let selectedStyle: CampusStyleId = 'maquette'
   let replayOnReady = false
@@ -226,7 +275,7 @@ export function createSummitScene(
     const target = resolveCameraTarget(id)
     return { ...target, detail: target === campusViews.overview || target === campusViews.plan ? 0 : 1 }
   }
-  const view = poseFor(selectedTarget)
+  const activePose = poseFor(selectedTarget)
   let halfHeight = 6.2,
     aspect = 1,
     lastWidth = 0,
@@ -234,13 +283,117 @@ export function createSummitScene(
   const gatePin = new THREE.Vector3()
   const origin = new THREE.Vector3()
   const north = new THREE.Vector3()
+  const tmpSpherical = new THREE.Spherical()
+  const tmpOffset = new THREE.Vector3()
+  const parallaxAxis = new THREE.Vector3(0, 1, 0)
+  const savedCamPos = new THREE.Vector3()
   const overlayStyle = host.parentElement?.style
   let lastNorth = Infinity, gateX = Infinity, gateY = Infinity
   let bufferDirty = false
   let lastDpr = 0
-  const lastPose = { x: NaN, z: NaN, zoom: NaN, yaw: NaN, distance: NaN, shift: NaN }
+  const lastPose = {
+    px: NaN, py: NaN, pz: NaN,
+    tx: NaN, ty: NaN, tz: NaN,
+    zoom: NaN, shift: NaN, halfWidth: NaN, halfHeight: NaN,
+  }
   const markerPoint = new THREE.Vector3()
   let activityMarkers: { element: HTMLElement; anchor: THREE.Vector3 }[] = []
+  function styleScaleFor(style: CampusStyleId, detail: number) {
+    if (detail > 0.01) return 1
+    if (style === 'snow') return 0.80
+    if (style === 'shanshui' || style === 'papercut') return 0.86
+    if (style === 'anime') return 0.92
+    return 1
+  }
+  function baseZoomFor(pose: { zoom: number; detail: number }, style: CampusStyleId) {
+    return (
+      pose.zoom *
+      styleScaleFor(style, pose.detail) *
+      THREE.MathUtils.lerp(1, halfHeight / Math.max(5.1, 7.15 / aspect), pose.detail)
+    )
+  }
+  function poseToSpherical(pose: { yaw: number; distance: number }) {
+    const yaw = BASE_YAW + pose.yaw
+    const ox = Math.sin(yaw) * pose.distance
+    const oy = CAMERA_Y - TARGET_Y
+    const oz = -Math.cos(yaw) * pose.distance
+    return {
+      radius: Math.hypot(pose.distance, oy),
+      phi: THREE.MathUtils.clamp(
+        Math.atan2(pose.distance, oy),
+        MIN_POLAR_ANGLE,
+        MAX_POLAR_ANGLE,
+      ),
+      theta: Math.atan2(ox, oz),
+    }
+  }
+  function shortestAngleDelta(from: number, to: number) {
+    return Math.atan2(Math.sin(to - from), Math.cos(to - from))
+  }
+  function clampTarget() {
+    const clampedX = THREE.MathUtils.clamp(
+      controls.target.x,
+      TARGET_BOUNDS.minX,
+      TARGET_BOUNDS.maxX,
+    )
+    const clampedZ = THREE.MathUtils.clamp(
+      controls.target.z,
+      TARGET_BOUNDS.minZ,
+      TARGET_BOUNDS.maxZ,
+    )
+    const dx = clampedX - controls.target.x
+    const dy = TARGET_Y - controls.target.y
+    const dz = clampedZ - controls.target.z
+    if (dx !== 0 || dy !== 0 || dz !== 0) {
+      controls.target.set(clampedX, TARGET_Y, clampedZ)
+      camera.position.x += dx
+      camera.position.y += dy
+      camera.position.z += dz
+    }
+  }
+  function resetControlsInertia() {
+    const posX = camera.position.x, posY = camera.position.y, posZ = camera.position.z
+    const tgtX = controls.target.x, tgtY = controls.target.y, tgtZ = controls.target.z
+    const wasDamping = controls.enableDamping
+    syncingControls = true
+    controls.enableDamping = false
+    controls.update()
+    camera.position.set(posX, posY, posZ)
+    controls.target.set(tgtX, tgtY, tgtZ)
+    camera.lookAt(controls.target)
+    controls.update()
+    controls.enableDamping = wasDamping
+    syncingControls = false
+  }
+  function applyPose(pose: ReturnType<typeof poseFor>) {
+    Object.assign(activePose, pose)
+    userZoomFactor = 1
+    pointerX = 0
+    targetPointerX = 0
+    const spherical = poseToSpherical(pose)
+    controls.target.set(pose.x, TARGET_Y, pose.z)
+    tmpSpherical.set(spherical.radius, spherical.phi, spherical.theta)
+    tmpOffset.setFromSpherical(tmpSpherical)
+    camera.position.copy(controls.target).add(tmpOffset)
+    camera.zoom = THREE.MathUtils.clamp(
+      baseZoomFor(activePose, selectedStyle),
+      MIN_ZOOM,
+      MAX_ZOOM,
+    )
+    camera.lookAt(controls.target)
+    resetControlsInertia()
+    controlsMoving = false
+  }
+  function bakeParallax() {
+    const angle = pointerX * PARALLAX_AMPLITUDE
+    pointerX = 0
+    targetPointerX = 0
+    if (Math.abs(angle) <= 1e-6) return
+    tmpOffset.copy(camera.position).sub(controls.target).applyAxisAngle(parallaxAxis, -angle)
+    camera.position.copy(controls.target).add(tmpOffset)
+    camera.lookAt(controls.target)
+    resetControlsInertia()
+  }
   function positionMarkers() {
     const width = lastWidth, height = lastHeight
     if (!width || !height) return
@@ -269,49 +422,42 @@ export function createSummitScene(
     positionMarkers()
   }
   function positionCamera(force: boolean) {
+    clampTarget()
     const halfWidth = halfHeight * aspect
-    const styleZoomScale =
-      view.detail > 0.01
-        ? 1
-        : selectedStyle === 'snow'
-          ? 0.80
-          : selectedStyle === 'shanshui' || selectedStyle === 'papercut'
-            ? 0.86
-            : selectedStyle === 'anime'
-              ? 0.92
-              : 1
-    const zoom =
-      view.zoom *
-      styleZoomScale *
-      THREE.MathUtils.lerp(1, halfHeight / Math.max(5.1, 7.15 / aspect), view.detail)
+    const zoom = camera.zoom
     const frustumShift = (offsetState.ratio * 2 * halfWidth) / zoom
-    const yaw = 0.59 + view.yaw + dragOffset + pointerX * 0.075
     if (
-      !force && view.x === lastPose.x && view.z === lastPose.z &&
-      zoom === lastPose.zoom && view.distance === lastPose.distance &&
-      yaw === lastPose.yaw && frustumShift === lastPose.shift
+      !force &&
+      camera.position.x === lastPose.px &&
+      camera.position.y === lastPose.py &&
+      camera.position.z === lastPose.pz &&
+      controls.target.x === lastPose.tx &&
+      controls.target.y === lastPose.ty &&
+      controls.target.z === lastPose.tz &&
+      zoom === lastPose.zoom &&
+      frustumShift === lastPose.shift &&
+      halfWidth === lastPose.halfWidth &&
+      halfHeight === lastPose.halfHeight
     ) return
-    lastPose.x = view.x
-    lastPose.z = view.z
+    lastPose.px = camera.position.x
+    lastPose.py = camera.position.y
+    lastPose.pz = camera.position.z
+    lastPose.tx = controls.target.x
+    lastPose.ty = controls.target.y
+    lastPose.tz = controls.target.z
     lastPose.zoom = zoom
-    lastPose.distance = view.distance
-    lastPose.yaw = yaw
     lastPose.shift = frustumShift
+    lastPose.halfWidth = halfWidth
+    lastPose.halfHeight = halfHeight
     camera.left = -halfWidth + frustumShift
     camera.right = halfWidth + frustumShift
     camera.top = halfHeight
     camera.bottom = -halfHeight
-    camera.position.set(
-      view.x + Math.sin(yaw) * view.distance,
-      14,
-      view.z - Math.cos(yaw) * view.distance,
-    )
-    camera.lookAt(view.x, 0.2, view.z)
-    camera.zoom = zoom
+    camera.lookAt(controls.target)
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld(true)
-    origin.set(view.x, 0.2, view.z).project(camera)
-    north.set(view.x, 0.2, view.z - 1).project(camera)
+    origin.copy(controls.target).project(camera)
+    north.set(controls.target.x, controls.target.y, controls.target.z - 1).project(camera)
     const angle =
       (Math.atan2((north.x - origin.x) * aspect, north.y - origin.y) * 180) /
       Math.PI
@@ -352,9 +498,41 @@ export function createSummitScene(
     }
     const t0 = performance.now()
     if (bufferDirty) renderer.setDrawingBufferSize(lastWidth, lastHeight, lastDpr)
-    positionCamera(bufferDirty)
-    bufferDirty = false
-    renderer.render(scene, camera)
+    const parallaxAngle = pointerX * PARALLAX_AMPLITUDE
+    const hasParallax = Math.abs(parallaxAngle) > 1e-6
+    if (hasParallax) {
+      savedCamPos.copy(camera.position)
+      tmpOffset
+        .copy(camera.position)
+        .sub(controls.target)
+        .applyAxisAngle(parallaxAxis, -parallaxAngle)
+      camera.position.copy(controls.target).add(tmpOffset)
+    }
+    try {
+      positionCamera(bufferDirty || hasParallax)
+      bufferDirty = false
+      renderer.render(scene, camera)
+      const buildAlpha = selectedStyle === 'lego' ? THREE.MathUtils.smoothstep(buildState.progress, 0.82, 1) : 1
+      const outlineAlpha = outlineState.opacity * buildAlpha
+      if (outlineAlpha > 0.002 && focusOutline.hasTarget()) {
+        focusOutline.render(
+          renderer,
+          camera,
+          lastWidth,
+          lastHeight,
+          lastDpr,
+          selectedStyle,
+          moodProgress,
+          elapsed,
+          outlineAlpha,
+        )
+      }
+    } finally {
+      if (hasParallax) {
+        camera.position.copy(savedCamPos)
+        camera.lookAt(controls.target)
+      }
+    }
     lastRenderMs = performance.now() - t0
   }
   function resize(width: number, height: number) {
@@ -366,6 +544,13 @@ export function createSummitScene(
     aspect = width / height
     // Orthographic framing keeps the whole plinth, including on narrow phones.
     halfHeight = width <= 480 ? Math.max(5.3, 7.9 / aspect) : Math.max(5.5, 8.6 / aspect)
+    if (!tween?.isActive()) {
+      camera.zoom = THREE.MathUtils.clamp(
+        baseZoomFor(activePose, selectedStyle) * userZoomFactor,
+        MIN_ZOOM,
+        MAX_ZOOM,
+      )
+    }
     bufferDirty = true
     lastDpr = dpr
     render()
@@ -458,6 +643,13 @@ export function createSummitScene(
   function activateStyle(style: CampusStyleId) {
     if (style !== selectedStyle) renderer.shadowMap.needsUpdate = true
     selectedStyle = style
+    if (!tween?.isActive()) {
+      camera.zoom = THREE.MathUtils.clamp(
+        baseZoomFor(activePose, selectedStyle) * userZoomFactor,
+        MIN_ZOOM,
+        MAX_ZOOM,
+      )
+    }
     applyMood(moodProgress, true)
     if (style === 'lego' && replayOnReady) playBuildUp()
     else {
@@ -467,9 +659,10 @@ export function createSummitScene(
       applyBuild(1)
       render()
     }
+    options?.onStyleReady?.(style)
   }
-  function setStyle(style: CampusStyleId, animateLego = false) {
-    if (disposed || lost) return
+  function setStyle(style: CampusStyleId, animateLego = false): boolean {
+    if (disposed || lost) return true
     if (style !== selectedStyle && buildTween) {
       buildTween.kill()
       buildTween = undefined
@@ -477,7 +670,11 @@ export function createSummitScene(
       applyBuild(1)
     }
     replayOnReady = animateLego
-    if (campus.setStyle(style)) activateStyle(style)
+    if (campus.setStyle(style)) {
+      activateStyle(style)
+      return true
+    }
+    return false
   }
   function setMood(mood: CampusMood, animated = true) {
     if (disposed || lost) return
@@ -544,16 +741,20 @@ export function createSummitScene(
       selectedStyle === 'snow' ||
       selectedStyle === 'shanshui' ||
       selectedStyle === 'papercut'
-    const idle =
-      !dragging &&
-      !tween?.isActive() &&
-      !moodMoving &&
-      !buildTween?.isActive() &&
-      !offsetTween?.isActive() &&
-      !animatedStyle &&
-      Math.abs(targetPointerX - pointerX) < 0.003
+    const parallaxActive = Math.abs(targetPointerX - pointerX) >= 0.003
+    const interactive =
+      interacting ||
+      controlsMoving ||
+      parallaxActive ||
+      !!tween?.isActive() ||
+      !!offsetTween?.isActive() ||
+      !!buildTween?.isActive() ||
+      !!outlineTween?.isActive() ||
+      moodMoving
+    const idle = !interactive && !animatedStyle
     const idleInterval = Math.min(1200, Math.max(120, lastRenderMs * 4))
-    if (now - previous < (idle ? idleInterval : 32)) return
+    const minInterval = interactive ? 0 : idle ? idleInterval : 32
+    if (now - previous < minInterval) return
     // Reuse the scene clock: no tween, callbacks or temporary colours to
     // allocate on a mood change, including a reversal partway through.
     if (moodMoving) {
@@ -565,81 +766,195 @@ export function createSummitScene(
     }
     elapsed += Math.min((now - previous) / 1000, 0.1)
     previous = now
+    if (interacting || selectedTarget === 'plan' || tween?.isActive()) {
+      targetPointerX = 0
+    }
     pointerX += (targetPointerX - pointerX) * 0.07
+    if (targetPointerX === 0 && Math.abs(pointerX) < 0.0005) pointerX = 0
+    if (!tween?.isActive()) {
+      const changed = controls.update()
+      if (!changed && !interacting) controlsMoving = false
+    }
     campus.update(elapsed)
     render()
   }
   function focusPoint(target: string, animated = true) {
     if (disposed || lost) return
     selectedTarget = target || 'overview'
-    dragOffset = 0
-    targetPointerX = 0
-    pointerX = 0
     tween?.kill()
+    tween = undefined
+    const prevOutlineTarget = activeOutlineTarget
+    const nextLandmark = resolveFocusLandmark(selectedTarget)
+    activeOutlineTarget = nextLandmark
+    outlineTween?.kill()
+    outlineTween = undefined
+    if (nextLandmark === null) {
+      if (focusOutline.hasTarget() && animated && active && outlineState.opacity > 0.01) {
+        outlineTween = gsap.to(outlineState, {
+          opacity: 0,
+          duration: 0.32,
+          ease: 'power2.out',
+          onUpdate: () => { if (!active) render() },
+          onComplete: () => {
+            outlineTween = undefined
+            focusOutline.setTarget(null)
+            render()
+          },
+        })
+      } else {
+        outlineState.opacity = 0
+        focusOutline.setTarget(null)
+      }
+    } else if (prevOutlineTarget === nextLandmark && outlineState.opacity > 0.9) {
+      focusOutline.setTarget(nextLandmark)
+      outlineState.opacity = 1
+    } else {
+      focusOutline.setTarget(nextLandmark)
+      if (!animated || !active) {
+        outlineState.opacity = 1
+      } else {
+        outlineState.opacity = 0
+        outlineTween = gsap.to(outlineState, {
+          opacity: 1,
+          duration: 0.55,
+          delay: 0.16,
+          ease: 'power2.out',
+          onUpdate: () => { if (!active) render() },
+          onComplete: () => {
+            outlineTween = undefined
+            render()
+          },
+        })
+      }
+    }
     const dest = poseFor(selectedTarget)
+    const destSpherical = poseToSpherical(dest)
+    const destZoom = THREE.MathUtils.clamp(
+      baseZoomFor(dest, selectedStyle),
+      MIN_ZOOM,
+      MAX_ZOOM,
+    )
     if (!animated) {
+      pointerX = 0
+      targetPointerX = 0
+      tmpOffset.copy(camera.position).sub(controls.target)
+      tmpSpherical.setFromVector3(tmpOffset)
       const unchanged =
-        Math.abs(view.x - dest.x) < 1e-4 &&
-        Math.abs(view.z - dest.z) < 1e-4 &&
-        Math.abs(view.zoom - dest.zoom) < 1e-4 &&
-        Math.abs(view.yaw - dest.yaw) < 1e-4 &&
-        Math.abs(view.distance - dest.distance) < 1e-4
-      Object.assign(view, dest)
-      if (!unchanged) render()
+        Math.abs(controls.target.x - dest.x) < 1e-4 &&
+        Math.abs(controls.target.z - dest.z) < 1e-4 &&
+        Math.abs(tmpSpherical.radius - destSpherical.radius) < 1e-4 &&
+        Math.abs(tmpSpherical.phi - destSpherical.phi) < 1e-4 &&
+        Math.abs(shortestAngleDelta(tmpSpherical.theta, destSpherical.theta)) < 1e-4 &&
+        Math.abs(camera.zoom - destZoom) < 1e-4 &&
+        Math.abs(activePose.detail - dest.detail) < 1e-4
+      applyPose(dest)
+      if (!unchanged || prevOutlineTarget !== nextLandmark) render()
       return
     }
-    tween = gsap.to(view, {
-      ...dest,
+    bakeParallax()
+    resetControlsInertia()
+    tmpOffset.copy(camera.position).sub(controls.target)
+    tmpSpherical.setFromVector3(tmpOffset)
+    const startTargetX = controls.target.x
+    const startTargetZ = controls.target.z
+    const startRadius = tmpSpherical.radius
+    const startPhi = tmpSpherical.phi
+    const startTheta = tmpSpherical.theta
+    const startZoom = camera.zoom
+    const startDetail = activePose.detail
+    const startPoseZoom = activePose.zoom
+    const deltaTheta = shortestAngleDelta(startTheta, destSpherical.theta)
+    const flight = { progress: 0 }
+    tween = gsap.to(flight, {
+      progress: 1,
       duration: 1.05,
       ease: 'power3.inOut',
       onUpdate: () => {
+        const u = flight.progress
+        const targetZoom = THREE.MathUtils.clamp(
+          baseZoomFor(dest, selectedStyle),
+          MIN_ZOOM,
+          MAX_ZOOM,
+        )
+        activePose.x = THREE.MathUtils.lerp(startTargetX, dest.x, u)
+        activePose.z = THREE.MathUtils.lerp(startTargetZ, dest.z, u)
+        activePose.detail = THREE.MathUtils.lerp(startDetail, dest.detail, u)
+        activePose.zoom = THREE.MathUtils.lerp(startPoseZoom, dest.zoom, u)
+        userZoomFactor = 1
+        controls.target.set(activePose.x, TARGET_Y, activePose.z)
+        tmpSpherical.set(
+          THREE.MathUtils.lerp(startRadius, destSpherical.radius, u),
+          THREE.MathUtils.lerp(startPhi, destSpherical.phi, u),
+          startTheta + deltaTheta * u,
+        )
+        tmpOffset.setFromSpherical(tmpSpherical)
+        camera.position.copy(controls.target).add(tmpOffset)
+        camera.zoom = THREE.MathUtils.lerp(startZoom, targetZoom, u)
+        resetControlsInertia()
         if (!active) render()
       },
-      onComplete: render,
+      onComplete: () => {
+        tween = undefined
+        applyPose(dest)
+        render()
+      },
     })
   }
   function focusLandmark(id: CampusView, animated = true) {
     focusPoint(id, animated)
   }
-  function pointerDown(e: PointerEvent) {
-    if (!active || selectedTarget === 'plan' || e.button !== 0) return
-    dragging = true
-    startX = e.clientX
-    dragStart = dragOffset
-    // pan-y in CSS deliberately preserves vertical scrolling on phones.
-    host.setPointerCapture(e.pointerId)
+  function onControlsStart() {
+    if (syncingControls || disposed || lost) return
+    bakeParallax()
+    if (tween) {
+      tween.kill()
+      tween = undefined
+    }
+    controlsMoving = true
+  }
+  function onControlsChange() {
+    if (syncingControls || disposed || lost) return
+    clampTarget()
+    const baseZoom = baseZoomFor(activePose, selectedStyle)
+    if (baseZoom > 0) userZoomFactor = camera.zoom / baseZoom
+    controlsMoving = true
+    if (!active) render()
+  }
+  function onPointerDown(e: PointerEvent) {
+    if (disposed || lost || (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1 && e.button !== 2)) return
+    bakeParallax()
+    interacting = true
     host.dataset.dragging = 'true'
   }
-  function pointerMove(e: PointerEvent) {
-    if (!active || selectedTarget === 'plan') return
-    if (dragging) {
-      dragOffset = THREE.MathUtils.clamp(
-        dragStart + (e.clientX - startX) * 0.004,
-        -0.55,
-        0.55,
-      )
-    } else if (e.pointerType === 'mouse') {
+  function onPointerMove(e: PointerEvent) {
+    if (!active || disposed || lost || interacting || selectedTarget === 'plan' || tween?.isActive()) return
+    if (e.pointerType === 'mouse') {
       targetPointerX = e.offsetX / (lastWidth || 1) - 0.5
     }
   }
-  function pointerEnd(e: PointerEvent) {
-    dragging = false
-    delete host.dataset.dragging
-    if (host.hasPointerCapture(e.pointerId))
-      host.releasePointerCapture(e.pointerId)
-  }
-  function pointerLeave() {
+  function onPointerLeave() {
     targetPointerX = 0
+  }
+  function onPointerUp() {
+    interacting = false
+    delete host.dataset.dragging
   }
   function setActive(value: boolean) {
     if (disposed || lost || active === value) return
     active = value
+    controls.enableDamping = value
     cancelAnimationFrame(frame)
     if (active) {
       previous = performance.now()
       frame = requestAnimationFrame(animate)
     } else {
-      tween?.kill()
+      if (tween) {
+        tween.kill()
+        tween = undefined
+        applyPose(poseFor(selectedTarget))
+      } else {
+        resetControlsInertia()
+      }
       if (buildTween) {
         buildTween.kill()
         buildTween = undefined
@@ -649,14 +964,19 @@ export function createSummitScene(
       moodMoving = false
       offsetTween?.kill()
       offsetTween = undefined
+      outlineTween?.kill()
+      outlineTween = undefined
+      activeOutlineTarget = resolveFocusLandmark(selectedTarget)
+      focusOutline.setTarget(activeOutlineTarget)
+      outlineState.opacity = activeOutlineTarget ? 1 : 0
       moodProgress = selectedMood === 'twilight' ? 1 : 0
       applyMood(moodProgress)
       campus.update(elapsed)
       offsetState.ratio = targetOffsetRatio
-      Object.assign(view, poseFor(selectedTarget))
       pointerX = 0
       targetPointerX = 0
-      dragging = false
+      interacting = false
+      controlsMoving = false
       delete host.dataset.dragging
       if (
         !document.documentElement.dataset.routeTransition &&
@@ -681,12 +1001,14 @@ export function createSummitScene(
     resize(Math.round(entry.contentRect.width), Math.round(entry.contentRect.height))
   })
   observer.observe(host)
-  host.addEventListener('pointerdown', pointerDown)
-  host.addEventListener('pointermove', pointerMove, { passive: true })
-  host.addEventListener('pointerup', pointerEnd)
-  host.addEventListener('pointercancel', pointerEnd)
-  host.addEventListener('lostpointercapture', pointerEnd)
-  host.addEventListener('pointerleave', pointerLeave)
+  controls.addEventListener('start', onControlsStart)
+  controls.addEventListener('change', onControlsChange)
+  canvas.addEventListener('pointerdown', onPointerDown, true)
+  canvas.addEventListener('pointermove', onPointerMove, { passive: true })
+  canvas.addEventListener('pointerleave', onPointerLeave)
+  window.addEventListener('pointerup', onPointerUp)
+  window.addEventListener('pointercancel', onPointerUp)
+  window.addEventListener('blur', onPointerUp)
   canvas.addEventListener('webglcontextlost', contextLost)
   function dispose() {
     if (disposed) return
@@ -694,23 +1016,30 @@ export function createSummitScene(
     campus.cancelLoads()
     activityMarkers = []
     tween?.kill()
+    tween = undefined
     moodMoving = false
     buildTween?.kill()
     buildTween = undefined
     offsetTween?.kill()
     offsetTween = undefined
+    outlineTween?.kill()
+    outlineTween = undefined
     cancelAnimationFrame(frame)
     pendingStill?.disconnect()
     observer.disconnect()
-    host.removeEventListener('pointerdown', pointerDown)
-    host.removeEventListener('pointermove', pointerMove)
-    host.removeEventListener('pointerup', pointerEnd)
-    host.removeEventListener('pointercancel', pointerEnd)
-    host.removeEventListener('lostpointercapture', pointerEnd)
-    host.removeEventListener('pointerleave', pointerLeave)
+    controls.removeEventListener('start', onControlsStart)
+    controls.removeEventListener('change', onControlsChange)
+    controls.dispose()
+    canvas.removeEventListener('pointerdown', onPointerDown, true)
+    canvas.removeEventListener('pointermove', onPointerMove)
+    canvas.removeEventListener('pointerleave', onPointerLeave)
+    window.removeEventListener('pointerup', onPointerUp)
+    window.removeEventListener('pointercancel', onPointerUp)
+    window.removeEventListener('blur', onPointerUp)
     canvas.removeEventListener('webglcontextlost', contextLost)
     canvas.remove()
     function releaseGpu() {
+      focusOutline.dispose()
       campus.dispose()
       sun.shadow.dispose()
       releaseRenderer()
@@ -733,6 +1062,7 @@ export function createSummitScene(
       releaseGpu()
     }
   }
+  applyPose(activePose)
   try {
     resize(host.clientWidth, host.clientHeight)
   } catch (error) {
