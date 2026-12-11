@@ -9,6 +9,7 @@ import {
   setCampusStyle,
   type CampusStyleId,
 } from '@/utils/campus-style'
+import { copyText, readLinkedVenue, syncVenueParam, venueLink } from '@/utils/venue-link'
 import SummitScene from '@/components/visual/SummitScene.vue'
 import HuxiPlanSlice from '@/components/visual/HuxiPlanSlice.vue'
 import {
@@ -109,17 +110,40 @@ function focusVenue(venueId: string) {
   if (!meta) return
   selectedVenueId.value = meta.id
   focusedTarget.value = meta.landmark
+  syncVenueParam(meta.landmark)
 }
 
 function handleSceneLandmark(landmark: string) {
   focusedTarget.value = landmark
   const meta = getVenueMeta(landmark)
   selectedVenueId.value = meta ? meta.id : null
+  syncVenueParam(meta ? meta.landmark : null)
 }
 
 function resetOverview() {
   selectedVenueId.value = null
   focusedTarget.value = 'overview'
+  syncVenueParam(null)
+}
+
+// Open on the landmark named by ?venue= (the scene starts there, no flight).
+const linkedVenue = readLinkedVenue()
+if (linkedVenue) {
+  selectedVenueId.value = linkedVenue.id
+  focusedTarget.value = linkedVenue.landmark
+}
+
+const copyState = ref<'idle' | 'copied' | 'failed'>('idle')
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+
+async function copyVenueLink() {
+  if (!selectedMeta.value) return
+  const copied = await copyText(venueLink(selectedMeta.value.landmark))
+  copyState.value = copied ? 'copied' : 'failed'
+  clearTimeout(copyTimer)
+  copyTimer = setTimeout(() => {
+    copyState.value = 'idle'
+  }, 1800)
 }
 
 let mq: MediaQueryList | undefined
@@ -148,6 +172,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   mq?.removeEventListener('change', onMediaChange)
+  clearTimeout(copyTimer)
 })
 </script>
 
@@ -323,9 +348,25 @@ onBeforeUnmount(() => {
         <div v-if="selectedMeta" class="lore-card" :style="{ '--card-spine': selectedMeta.spineColor }">
           <div class="lore-card__head">
             <span class="lore-card__group font-data">{{ selectedMeta.group }}</span>
-            <button type="button" class="lore-card__reset" @click="resetOverview">
-              返回全景
-            </button>
+            <div class="lore-card__actions">
+              <button
+                type="button"
+                class="lore-card__reset"
+                aria-live="polite"
+                @click="copyVenueLink"
+              >
+                {{
+                  copyState === 'copied'
+                    ? '链接已复制'
+                    : copyState === 'failed'
+                      ? '复制失败'
+                      : '复制链接'
+                }}
+              </button>
+              <button type="button" class="lore-card__reset" @click="resetOverview">
+                返回全景
+              </button>
+            </div>
           </div>
           <h2 class="lore-card__title">{{ selectedMeta.name }}</h2>
           <p class="lore-card__body">{{ selectedMeta.lore }}</p>
@@ -758,6 +799,13 @@ onBeforeUnmount(() => {
   font-size: 11px;
   font-weight: 650;
   color: var(--color-primary);
+}
+
+.lore-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
 }
 
 .lore-card__title {
