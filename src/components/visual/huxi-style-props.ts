@@ -82,6 +82,19 @@ export function buildHuxiStyleProps(
     motion?.show(id)
   }
 
+  function isSeasonal(style: CampusStyleId) {
+    return style === 'lego' || style === 'snow' || style === 'autumn' || style === 'anime'
+  }
+
+  // Start downloading a world's code ahead of a likely click (hover, focus or
+  // touch on its button). Only the modules are fetched: nothing is built or
+  // allocated, and a failure here is left for setStyle to report.
+  function prefetch(style: CampusStyleId) {
+    if (disposed || style === 'maquette' || worlds.has(style)) return
+    loaders[style]().catch(() => {})
+    if (isSeasonal(style) && !motion) import('./huxi-world-motion').catch(() => {})
+  }
+
   function setStyle(style: CampusStyleId) {
     requested = style
     const token = ++styleToken
@@ -95,7 +108,7 @@ export function buildHuxiStyleProps(
     }
     // Imports are cached by the module loader. Check the ticket BEFORE allocating
     // any geometry (also covers unmount). Keep the complete old frame until commit.
-    const seasonal = style === 'lego' || style === 'snow' || style === 'autumn' || style === 'anime'
+    const seasonal = isSeasonal(style)
     Promise.all([loaders[style](), seasonal && !motion ? import('./huxi-world-motion') : undefined])
       .then(([build, module]) => {
         if (disposed || token !== styleToken) return
@@ -152,7 +165,7 @@ export function buildHuxiStyleProps(
     activeWorld = undefined
   }
 
-  return { root, setStyle, update, cancelLoads, dispose,
+  return { root, setStyle, prefetch, update, cancelLoads, dispose,
     state: () => ({ requested, ready: activeStyle, error: loadError, built: worlds.size,
       visibleWorlds: [...worlds].filter(([,w]) => w.group.visible).map(([id]) => id),
       campusVisible: display.visible }),

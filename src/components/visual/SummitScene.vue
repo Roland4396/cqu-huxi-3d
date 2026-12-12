@@ -226,7 +226,11 @@ function playBuildUp() {
   scene?.playBuildUp()
 }
 
-defineExpose({ playBuildUp })
+function prefetchStyle(style: CampusStyleId) {
+  scene?.prefetchStyle(style)
+}
+
+defineExpose({ playBuildUp, prefetchStyle })
 
 function isPortalBusy() {
   return (
