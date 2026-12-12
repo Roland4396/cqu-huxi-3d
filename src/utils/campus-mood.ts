@@ -4,18 +4,18 @@ export type CampusMood = 'day' | 'twilight'
 
 const STORAGE_KEY = 'cqu-campus-mood'
 
+// A visitor's own choice wins. Without one, show the campus as it is now:
+// Chongqing twilight from 18:00 to 06:00 Beijing time, daylight otherwise.
 function readStoredMood(): CampusMood {
   try {
-    if (
-      typeof localStorage !== 'undefined' &&
-      localStorage.getItem(STORAGE_KEY) === 'twilight'
-    ) {
-      return 'twilight'
+    if (typeof localStorage !== 'undefined') {
+      const stored = localStorage.getItem(STORAGE_KEY)
+      if (stored === 'twilight' || stored === 'day') return stored
     }
   } catch {
     // Ignore storage errors in restricted or private browsing contexts.
   }
-  return 'day'
+  return isEveningHour(getBeijingHour()) ? 'twilight' : 'day'
 }
 
 function applyMoodToDocument(mood: CampusMood): void {
@@ -28,14 +28,17 @@ function getBeijingHour(timestamp = Date.now()): number {
   return (new Date(timestamp).getUTCHours() + 8) % 24
 }
 
+function isEveningHour(hour: number): boolean {
+  return hour >= 18 || hour < 6
+}
+
 export const campusMood: Ref<CampusMood> = ref<CampusMood>(readStoredMood())
 
 const clockTick = ref<number>(Date.now())
 
-export const isBeijingEvening: ComputedRef<boolean> = computed(() => {
-  const hour = getBeijingHour(clockTick.value)
-  return hour >= 18 || hour < 6
-})
+export const isBeijingEvening: ComputedRef<boolean> = computed(() =>
+  isEveningHour(getBeijingHour(clockTick.value)),
+)
 
 export function initCampusMood(): CampusMood {
   clockTick.value = Date.now()
