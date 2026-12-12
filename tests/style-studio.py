@@ -16,8 +16,9 @@ BUDGET = {
     'color': dict(zip(STYLES, [25,11,48,40,55,26,58,62])),
     'clay': dict(zip(STYLES, [45,15,72,65,78,30,78,82])),
 }
-# Reference overview submissions, captured on the pre-optimization working tree.
-COLOR_TRIANGLES = dict(zip(STYLES, [132340,460018,227650,201234,135578,108709,369438,513789]))
+# Reference overview submissions. Updated after #1 (focus outline, park and
+# slab adjustments) added geometry; the Clay finish adds 1,771 flag triangles.
+COLOR_TRIANGLES = dict(zip(STYLES, [139000,460538,228450,205234,136150,108709,372422,515889]))
 VENUES = """teaching information library first-lab second-lab student-center art humanities administration
 science engineering-lab energy college-complex sports track courts song-track swim sw-track second-tennis
 songyuan zhuyuan meiyuan lanyuan heyuan east-gate north-gate west-gate yun-lake jin-lake fountain garden""".split()
@@ -170,7 +171,7 @@ def main():
         report['boot']=sample()
         report['coldChunks']=js_chunks(requests)
         # Reject a stale preview (e.g. a cached HTML entry from a previous build).
-        entry=re.search(r'/assets/(index-[^"/]+\.js)',(ROOT/'dist/index.html').read_text()).group(1)
+        entry=re.search(r'/assets/(index-[^"/]+\.js)',(ROOT/'dist/index.html').read_text(encoding='utf-8')).group(1)
         assert entry in report['coldChunks'],(entry,report['coldChunks'])
         assert not any(re.match(r'huxi-(world-|surface-sampler)',s) for s in report['coldChunks'])
         report['gpu']=p.evaluate("""()=>{const g=initialCanvas.getContext('webgl2');
