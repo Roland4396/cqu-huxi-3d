@@ -21,6 +21,8 @@ Desktop 1440 × 900, DPR 1, atlas open, default showroom attendance. Measurement
 | autumn | 110 | **48** | 229 | **61** | 369,438 | 371,209 |
 | snow | 119 | **53** | 238 | **66** | 513,789 | 515,560 |
 
+After #1 (focus outline, park and slab adjustments) the overview submits more triangles; draw calls are unchanged. Color counts on main are now maquette 139,000, lego 460,538, shanshui 228,450, anime 205,234, papercut 136,150, holo 108,709, autumn 372,422 and snow 515,889, with Clay still 1,771 higher. The regression test uses these values; the table above is the original measurement.
+
 The CPU survey retains the original venue matrices and surface classes. The GPU submits opaque campus primitives by prototype, shadow participation and Lambert/PBR lighting family. A linear-space finish table carries the original diffuse, emissive, roughness, metalness and style class. Footprint changes repack existing indices and instance ranges; water, moving swans, lettering and independent translucent layers retain their own draw lists. No geometry decimation or shadow proxies.
 
 LEGO’s plaque mount uses two instances of one box. Holo’s static CAD strokes retain per-vertex RGBA; moving rings, beams, diamonds and depth-writing glass remain separate. Snow and Papercut submit their five plaque rim faces together. Papercut and Shanshui share one immutable architectural edge buffer; Anime keeps its different threshold. The scroll silks, etched glass, cloud shader, particle banks and moving birds keep their original materials and tessellation.
