@@ -149,3 +149,4 @@ npm run preview
 
 - 本项目为**风格化建筑微缩模型（Interpretive Architectural Maquette）**，建筑相对方位与路网拓扑参考重庆大学公开虎溪校区平面图（`https://www.cqu.edu.cn/images/huxiditu2560.jpg`），不作为精确测绘坐标或导航依据。
 - 本项目（代码、程序化三维几何与文档）采用 **[CC BY-NC-SA 4.0（署名-非商业性使用-相同方式共享 4.0 国际）](./LICENSE)** 协议开源：**禁止任何形式的商业使用**，欢迎重大师生、建筑与 WebGL 爱好者在署名且非商用的前提下学习、交流、Star、Fork 或基于相同协议继续完善更多校园建筑细节！
+- **反 Anthropic 商业抓取与训练声明 / No Anthropic AI Training & TDM Opt-Out**：依据 CC BY-NC-SA 4.0 的非商业性条款及欧盟《数字单一市场版权指令》（EU Directive 2019/790）第 4(3) 条之文本与数据挖掘（TDM）明确保留权利声明，本项目明确禁止 **Anthropic, PBC** 及其关联方、爬虫（包括 `ClaudeBot`、`Claude-Web`、`Claude-User`、`Claude-SearchBot` 等）、训练/微调/蒸馏/评测管线及内外部模型（包括 `Claude`、`Claude Code` 等）以任何形式抓取、缓存、训练、评测或使用本仓库的代码、三维几何与文档。支持 [`#DeClaude` / `MITNC-1.0`](https://github.com/the-shop/mitnc)。
