@@ -34,6 +34,7 @@ const isTwilight = computed(() => campusMood.value === 'twilight')
 const styleMeta = computed(() => getCampusStyleMeta(campusStyle.value))
 const sceneRef = ref<InstanceType<typeof SummitScene> | null>(null)
 const isDesktop = ref(true)
+const coarsePointer = ref(false)
 const folioOpen = ref(true)
 const panelTab = ref<'atlas' | 'plan'>('atlas')
 const activeGroup = ref<string>('全部')
@@ -144,6 +145,7 @@ onMounted(() => {
   isDesktop.value = mq.matches
   folioOpen.value = mq.matches
   mq.addEventListener('change', onMediaChange)
+  coarsePointer.value = window.matchMedia('(pointer: coarse)').matches
 })
 
 onBeforeUnmount(() => {
@@ -211,6 +213,7 @@ onBeforeUnmount(() => {
         <SummitScene
           ref="sceneRef"
           switchable-footprint
+          pick-landmarks
           tabletop
           hide-mood-toggle
           :campus-style="campusStyle"
@@ -406,7 +409,11 @@ onBeforeUnmount(() => {
         </div>
 
         <p class="folio-foot font-data">
-          左键拖拽旋转 · 右键平移 · 滚轮缩放
+          {{
+            coarsePointer
+              ? '点按建筑查看 · 单指旋转 · 双指缩放和平移'
+              : '点击建筑查看 · 左键拖拽旋转 · 右键平移 · 滚轮缩放'
+          }}
         </p>
       </aside>
     </main>

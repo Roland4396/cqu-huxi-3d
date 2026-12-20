@@ -17,6 +17,7 @@ import {
   type CampusMarkerBinding,
 } from './campus-activity-markers'
 import { createHuxiFocusOutline } from './huxi-focus-outline'
+import { createHuxiLandmarkPicker } from './huxi-landmark-picker'
 import type { CampusMood } from '@/utils/campus-mood'
 import type { CampusStyleId } from '@/utils/campus-style'
 
@@ -25,6 +26,10 @@ export type { CampusMood, CampusStyleId }
 export interface SummitSceneOptions {
   switchableFootprint?: boolean
   footprintMode?: boolean
+  /** Name mapped landmarks under the mouse and select them on click or tap. */
+  pickLandmarks?: boolean
+  onLandmarkPick?: (landmark: string) => void
+  onLandmarkHover?: (landmark: string | null) => void
   initialTarget?: string | null
   initialMood?: CampusMood
   initialStyle?: CampusStyleId
@@ -185,6 +190,9 @@ export function createSummitScene(
     ONE: THREE.TOUCH.ROTATE,
     TWO: THREE.TOUCH.DOLLY_PAN,
   }
+  // OrbitControls' constructor writes an inline `cursor: auto` on the canvas,
+  // which hides the stylesheet's grab/grabbing cursors. Hand it back to CSS.
+  canvas.style.cursor = ''
   let campus: ReturnType<typeof buildHuxiCampus>
   try {
     campus = buildHuxiCampus({
@@ -251,6 +259,9 @@ export function createSummitScene(
   let selectedTarget = options?.initialTarget || 'overview'
   let tween: gsap.core.Tween | undefined
   const focusOutline = createHuxiFocusOutline(campus.getFocusMeshes)
+  const picker = options?.pickLandmarks
+    ? createHuxiLandmarkPicker(Object.values(VENUE_TO_LANDMARK), campus.getFocusMeshes)
+    : undefined
   let activeOutlineTarget = resolveFocusLandmark(selectedTarget)
   let outlineTween: gsap.core.Tween | undefined
   const outlineState = { opacity: activeOutlineTarget ? 1 : 0 }
@@ -781,6 +792,7 @@ export function createSummitScene(
   function focusPoint(target: string, animated = true) {
     if (disposed || lost) return
     selectedTarget = target || 'overview'
+    setHover(null)
     tween?.kill()
     tween = undefined
     const prevOutlineTarget = activeOutlineTarget
@@ -903,6 +915,85 @@ export function createSummitScene(
   function focusLandmark(id: CampusView, animated = true) {
     focusPoint(id, animated)
   }
+  // Landmark picking. A press that stays within PICK_SLOP pixels and is
+  // released within PICK_MAX_MS selects; anything longer is a drag or a hold.
+  const PICK_SLOP = 6
+  const PICK_MAX_MS = 650
+  const pickPoint = new THREE.Vector2()
+  const pickSavedPos = new THREE.Vector3()
+  const pickOffset = new THREE.Vector3()
+  let pressId = -1, pressX = 0, pressY = 0, pressTime = 0, pressMoved = false
+  let hoverTag: string | null = null
+  let hoverFrame = 0, hoverX = 0, hoverY = 0
+  function landmarkAt(clientX: number, clientY: number): string | null {
+    if (!picker || disposed || lost || !lastWidth || !lastHeight) return null
+    const rect = canvas.getBoundingClientRect()
+    if (!rect.width || !rect.height) return null
+    pickPoint.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      1 - ((clientY - rect.top) / rect.height) * 2,
+    )
+    // Pick through the pose that is drawn, including the pointer parallax.
+    const parallaxAngle = pointerX * PARALLAX_AMPLITUDE
+    const hasParallax = Math.abs(parallaxAngle) > 1e-6
+    if (hasParallax) {
+      pickSavedPos.copy(camera.position)
+      pickOffset
+        .copy(camera.position)
+        .sub(controls.target)
+        .applyAxisAngle(parallaxAxis, -parallaxAngle)
+      camera.position.copy(controls.target).add(pickOffset)
+      camera.lookAt(controls.target)
+    }
+    camera.updateMatrixWorld()
+    try {
+      return picker.pick(pickPoint, camera)
+    } finally {
+      if (hasParallax) {
+        camera.position.copy(pickSavedPos)
+        camera.lookAt(controls.target)
+        camera.updateMatrixWorld()
+      }
+    }
+  }
+  function setHover(tag: string | null, clientX = 0, clientY = 0) {
+    if (tag) {
+      const frame = (host.parentElement ?? host).getBoundingClientRect()
+      overlayStyle?.setProperty('--hover-x', `${Math.round(clientX - frame.left)}px`)
+      overlayStyle?.setProperty('--hover-y', `${Math.round(clientY - frame.top)}px`)
+    }
+    if (tag === hoverTag) return
+    hoverTag = tag
+    canvas.style.cursor = tag ? 'pointer' : ''
+    options?.onLandmarkHover?.(tag)
+  }
+  function updateHover() {
+    hoverFrame = 0
+    if (disposed || lost || interacting) return
+    setHover(landmarkAt(hoverX, hoverY), hoverX, hoverY)
+  }
+  function onPickPointerMove(e: PointerEvent) {
+    if (
+      e.pointerId === pressId &&
+      Math.hypot(e.clientX - pressX, e.clientY - pressY) > PICK_SLOP
+    ) {
+      pressMoved = true
+    }
+    if (e.pointerType !== 'mouse' || interacting) return
+    hoverX = e.clientX
+    hoverY = e.clientY
+    if (!hoverFrame) hoverFrame = requestAnimationFrame(updateHover)
+  }
+  function onPickPointerUp(e: PointerEvent) {
+    if (e.pointerId !== pressId) return
+    pressId = -1
+    if (pressMoved || performance.now() - pressTime > PICK_MAX_MS) return
+    const tag = landmarkAt(e.clientX, e.clientY)
+    if (tag) options?.onLandmarkPick?.(tag)
+  }
+  function onPickPointerCancel(e: PointerEvent) {
+    if (e.pointerId === pressId) pressId = -1
+  }
   function onControlsStart() {
     if (syncingControls || disposed || lost) return
     bakeParallax()
@@ -918,10 +1009,26 @@ export function createSummitScene(
     const baseZoom = baseZoomFor(activePose, selectedStyle)
     if (baseZoom > 0) userZoomFactor = camera.zoom / baseZoom
     controlsMoving = true
+    // The model moved under a still cursor (wheel zoom); the next move re-picks.
+    setHover(null)
     if (!active) render()
   }
   function onPointerDown(e: PointerEvent) {
     if (disposed || lost || (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1 && e.button !== 2)) return
+    if (picker) {
+      setHover(null)
+      // Only a primary touch or the left button can pick; a second finger
+      // turns the gesture into a pinch.
+      if (e.isPrimary && (e.pointerType !== 'mouse' || e.button === 0)) {
+        pressId = e.pointerId
+        pressX = e.clientX
+        pressY = e.clientY
+        pressTime = performance.now()
+        pressMoved = false
+      } else {
+        pressMoved = true
+      }
+    }
     bakeParallax()
     interacting = true
     host.dataset.dragging = 'true'
@@ -934,6 +1041,7 @@ export function createSummitScene(
   }
   function onPointerLeave() {
     targetPointerX = 0
+    setHover(null)
   }
   function onPointerUp() {
     interacting = false
@@ -1006,6 +1114,11 @@ export function createSummitScene(
   canvas.addEventListener('pointerdown', onPointerDown, true)
   canvas.addEventListener('pointermove', onPointerMove, { passive: true })
   canvas.addEventListener('pointerleave', onPointerLeave)
+  if (picker) {
+    canvas.addEventListener('pointermove', onPickPointerMove, { passive: true })
+    canvas.addEventListener('pointerup', onPickPointerUp)
+    canvas.addEventListener('pointercancel', onPickPointerCancel)
+  }
   window.addEventListener('pointerup', onPointerUp)
   window.addEventListener('pointercancel', onPointerUp)
   window.addEventListener('blur', onPointerUp)
@@ -1033,6 +1146,11 @@ export function createSummitScene(
     canvas.removeEventListener('pointerdown', onPointerDown, true)
     canvas.removeEventListener('pointermove', onPointerMove)
     canvas.removeEventListener('pointerleave', onPointerLeave)
+    canvas.removeEventListener('pointermove', onPickPointerMove)
+    canvas.removeEventListener('pointerup', onPickPointerUp)
+    canvas.removeEventListener('pointercancel', onPickPointerCancel)
+    cancelAnimationFrame(hoverFrame)
+    picker?.dispose()
     window.removeEventListener('pointerup', onPointerUp)
     window.removeEventListener('pointercancel', onPointerUp)
     window.removeEventListener('blur', onPointerUp)
@@ -1073,6 +1191,7 @@ export function createSummitScene(
     setActive, focusLandmark, focusPoint, setCameraOffset,
     setMood, setStyle, playBuildUp, setFootprint, setFootprintMode, setActivityMarkers, dispose,
     styleState: campus.styleState,
+    landmarkAt,
     // Sample the actual submitted camera and the engraved face, not a guessed
     // screen-space anchor. Queried only by the opt-in integration harness.
     survey: () => campus.planting.footprints.filter(f => f.name === 'east-gate' || f.name === 'historic-gate'),
