@@ -86,6 +86,7 @@ export interface BuildHuxiCampusOptions {
   footprintMode?: boolean
   initialFootprint?: CampusFootprintState | null
   onStyleReady?: (style: CampusStyleId) => void
+  onStyleError?: (style: CampusStyleId) => void
 }
 
 export const campusViews: Record<CampusView, CampusCameraTarget> = {
@@ -1576,6 +1577,7 @@ export function buildHuxiCampus(options?: BuildHuxiCampusOptions) {
       parks.some(poly => insidePolygon(x, z, poly)) ? 0.032 : 0.02,
     display, packed?.leaves, withNaturalSurfaces,
     style => { commitStyle(style); options?.onStyleReady?.(style) },
+    style => options?.onStyleError?.(style),
   )
   roofCandidates.length = roofObstacles.length = 0
   root.add(styleProps.root)

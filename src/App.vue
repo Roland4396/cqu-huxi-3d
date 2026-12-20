@@ -129,12 +129,36 @@ function onMediaChange() {
   if (!isDesktop.value) folioOpen.value = false
 }
 
+// A style world that fails to load (offline, or chunk names changed by a
+// redeploy) leaves the previous edition on screen. Point the dock, theme, URL
+// and saved choice back at it, and offer a reload that asks for it again.
+const failedStyle = ref<CampusStyleId | null>(null)
+const failedStyleLabel = computed(() =>
+  failedStyle.value ? getCampusStyleMeta(failedStyle.value).label : '',
+)
+
 function chooseStyle(id: CampusStyleId) {
+  failedStyle.value = null
   if (id === campusStyle.value && id === 'lego') {
     sceneRef.value?.playBuildUp()
     return
   }
   setCampusStyle(id)
+}
+
+function handleStyleError(failed: CampusStyleId, showing: CampusStyleId) {
+  failedStyle.value = failed
+  if (campusStyle.value === failed) setCampusStyle(showing)
+}
+
+function reloadWithFailedStyle() {
+  const style = failedStyle.value
+  if (!style) return
+  const url = new URL(window.location.href)
+  if (style === 'maquette') url.searchParams.delete('style')
+  else url.searchParams.set('style', style)
+  if (url.href === window.location.href) window.location.reload()
+  else window.location.assign(url.href)
 }
 
 onMounted(() => {
@@ -206,6 +230,24 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
+    <!-- In the page flow, so it never covers the top bar or the dock. -->
+    <div v-if="failedStyle" class="style-load-alert" role="alert">
+      <span class="style-load-alert__text">
+        「{{ failedStyleLabel }}」没能加载，可能是网络中断，或网站刚更新过。
+      </span>
+      <button type="button" class="style-load-alert__retry" @click="reloadWithFailedStyle">
+        刷新重试
+      </button>
+      <button
+        type="button"
+        class="style-load-alert__close"
+        aria-label="关闭提示"
+        @click="failedStyle = null"
+      >
+        ×
+      </button>
+    </div>
+
     <main class="showcase-stage">
       <div :class="['showcase-canvas-wrap', { 'has-folio': isDesktop && folioOpen }]">
         <SummitScene
@@ -220,6 +262,7 @@ onBeforeUnmount(() => {
           :selected-venue="selectedVenueId"
           :camera-offset-x="cameraOffsetX"
           @select-landmark="handleSceneLandmark"
+          @style-error="handleStyleError"
         />
       </div>
 
@@ -621,6 +664,49 @@ onBeforeUnmount(() => {
   background: var(--color-primary);
 }
 
+.style-load-alert {
+  position: relative;
+  z-index: 19;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 18px;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-primary) 26%, transparent);
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.style-load-alert__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.style-load-alert__retry {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.style-load-alert__close {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  font-size: 17px;
+  line-height: 1;
+}
+
+.style-load-alert__close:hover {
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+}
+
 .showcase-folio {
   position: absolute;
   top: 16px;
@@ -982,5 +1068,6 @@ onBeforeUnmount(() => {
   .showcase-folio { max-height: min(25dvh, 224px); overflow-y: auto; }
   .showcase-folio > *, .showcase-folio .venue-list { flex: none; }
   .showcase-folio .venue-list { overflow: visible; }
+  .style-load-alert { padding: 6px 8px 6px 12px; font-size: 12px; }
 }
 </style>
