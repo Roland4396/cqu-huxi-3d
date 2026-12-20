@@ -77,6 +77,12 @@ const cameraOffsetX = computed(() =>
   isDesktop.value && folioOpen.value ? -0.10 : 0,
 )
 
+// Fetch a style's code while the pointer rests on (or keyboard focus reaches)
+// its button, so the click does not wait for the network.
+function prefetchStyle(id: CampusStyleId) {
+  if (id !== campusStyle.value) sceneRef.value?.prefetchStyle(id)
+}
+
 function sandboxStatus(landmark: string): 'attended' | 'registered' | 'unlit' {
   if (attendedLandmarks.value.includes(landmark)) return 'attended'
   if (registeredLandmarks.value.includes(landmark)) return 'registered'
@@ -244,6 +250,8 @@ onBeforeUnmount(() => {
           :class="{ 'is-active': campusStyle === s.id }"
           :aria-pressed="campusStyle === s.id"
           :style="{ '--st-accent': s.accent }"
+          @pointerenter="prefetchStyle(s.id)"
+          @focus="prefetchStyle(s.id)"
           @click="chooseStyle(s.id)"
         >
           <i />

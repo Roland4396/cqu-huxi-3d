@@ -1071,6 +1071,7 @@ export function createSummitScene(
   }
   return {
     setActive, focusLandmark, focusPoint, setCameraOffset,
+    prefetchStyle: campus.prefetchStyle,
     setMood, setStyle, playBuildUp, setFootprint, setFootprintMode, setActivityMarkers, dispose,
     styleState: campus.styleState,
     // Sample the actual submitted camera and the engraved face, not a guessed
