@@ -30,6 +30,43 @@ const DEFAULT_ATTENDED = [
 ]
 const DEFAULT_REGISTERED = ['collegeComplex', 'lanyuan', 'northGate']
 
+// Clay-sandbox progress is kept in this browser. Visitors who have not changed
+// anything yet still see the showroom preset above.
+const SANDBOX_KEY = 'huxi-sandbox-v1'
+
+function readSavedSandbox(): { attended: string[]; registered: string[] } | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SANDBOX_KEY) ?? 'null')
+    if (!saved || !Array.isArray(saved.attended) || !Array.isArray(saved.registered)) {
+      return null
+    }
+    const known = new Set(HUXI_MAPPED_VENUES.map((v) => v.landmark))
+    const keep = (list: unknown[]) =>
+      [...new Set(list)].filter((k): k is string => typeof k === 'string' && known.has(k))
+    const attended = keep(saved.attended)
+    const registered = keep(saved.registered).filter((k) => !attended.includes(k))
+    return { attended, registered }
+  } catch {
+    return null
+  }
+}
+
+function saveSandbox() {
+  try {
+    localStorage.setItem(
+      SANDBOX_KEY,
+      JSON.stringify({
+        attended: attendedLandmarks.value,
+        registered: registeredLandmarks.value,
+      }),
+    )
+  } catch {
+    // Ignore storage errors in restricted or private browsing contexts.
+  }
+}
+
+const savedSandbox = readSavedSandbox()
+
 const isTwilight = computed(() => campusMood.value === 'twilight')
 const styleMeta = computed(() => getCampusStyleMeta(campusStyle.value))
 const sceneRef = ref<InstanceType<typeof SummitScene> | null>(null)
@@ -41,8 +78,8 @@ const focusedTarget = ref<string>('overview')
 const selectedVenueId = ref<string | null>(null)
 const sandboxMode = ref(false)
 
-const attendedLandmarks = ref<string[]>([...DEFAULT_ATTENDED])
-const registeredLandmarks = ref<string[]>([...DEFAULT_REGISTERED])
+const attendedLandmarks = ref<string[]>(savedSandbox?.attended ?? [...DEFAULT_ATTENDED])
+const registeredLandmarks = ref<string[]>(savedSandbox?.registered ?? [...DEFAULT_REGISTERED])
 
 const groups = computed(() => [
   '全部',
@@ -92,16 +129,19 @@ function cycleSandboxStatus(landmark: string) {
   } else if (cur === 'attended') {
     registeredLandmarks.value = [...registeredLandmarks.value, landmark]
   }
+  saveSandbox()
 }
 
 function lightAllSandbox() {
   attendedLandmarks.value = HUXI_MAPPED_VENUES.map((v) => v.landmark)
   registeredLandmarks.value = []
+  saveSandbox()
 }
 
 function resetSandbox() {
   attendedLandmarks.value = []
   registeredLandmarks.value = []
+  saveSandbox()
 }
 
 function focusVenue(venueId: string) {
